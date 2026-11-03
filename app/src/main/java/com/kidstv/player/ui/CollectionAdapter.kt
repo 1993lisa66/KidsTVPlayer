@@ -73,7 +73,7 @@ class CollectionAdapter(
                 Glide.with(binding.poster)
                     .load(File(posterPath))
                     .centerCrop()
-                    .override(376, 212)
+                    .override(400, 224)
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
                     .into(binding.poster)
@@ -85,9 +85,9 @@ class CollectionAdapter(
             binding.root.setOnClickListener { onClick(item) }
 
             binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                val scale = if (hasFocus) 1.06f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
-                view.elevation = if (hasFocus) 18f else 0f
+                val scale = if (hasFocus) 1.07f else 1f
+                view.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
+                view.elevation = if (hasFocus) 16f else 0f
                 binding.title.ellipsize = TextUtils.TruncateAt.END
             }
         }

@@ -7,12 +7,21 @@
     <string name="status_empty">还没有媒体。点右上角「家长设置」选择 U 盘目录后扫描</string>
     <string name="status_ready">共 %1$d 个合集</string>
 
-    <string name="hint_main">OK 进入合集 · 右上角可进家长设置</string>
+    <string name="main_subtitle">陪孩子慢慢看一部好片</string>
+    <string name="hint_main">方向键选择 · OK 进入合集</string>
     <string name="hint_episodes">OK 播放 · 长按 OK 设置封面 · 返回键回海报墙</string>
 
-    <string name="main_parent">家长设置</string>
-    <string name="main_refresh">刷新媒体库</string>
-    <string name="main_alist">Alist 网盘</string>
+    <string name="main_parent">家长</string>
+    <string name="main_refresh">刷新</string>
+    <string name="main_alist">网盘</string>
+
+    <string name="empty_title">还没有影片</string>
+    <string name="empty_note">把 U 盘插到电视上会自动扫描，或按右上的「网盘」直接挑一集开始看。</string>
+    <string name="empty_title_no_usb">没有检测到 U 盘</string>
+    <string name="empty_note_no_usb">把存了影片的 U 盘插到电视 USB 口，或按右上的「网盘」从 Alist 直接点播。</string>
+    <string name="empty_title_scanning">正在扫描 U 盘…</string>
+    <string name="empty_title_filter">这个分类还没有影片</string>
+    <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>
 
     <!-- Alist 目录浏览 -->
     <string name="alist_title">Alist 网盘</string>

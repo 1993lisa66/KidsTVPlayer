@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 网页端地址卡：比普通卡片略亮，带一圈琥珀淡边 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/bg_card" />
+    <solid android:color="#182232" />
+    <corners android:radius="16dp" />
     <stroke
         android:width="1dp"
-        android:color="@color/accent" />
-    <corners android:radius="14dp" />
+        android:color="@color/accent_glow" />
 </shape>

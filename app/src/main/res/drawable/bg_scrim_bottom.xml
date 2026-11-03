@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 封面与标题之间的压暗渐变，保证白字始终可读 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#00000000"
+        android:centerColor="#59000000"
+        android:endColor="#D9000000"
+        android:type="linear" />
+</shape>

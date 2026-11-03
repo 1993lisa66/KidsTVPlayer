@@ -1,13 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_root">#0B0B0D</color>
-    <color name="bg_card">#15171A</color>
-    <color name="bg_card_focused">#1E2A3A</color>
-    <color name="stroke_card">#2A2D31</color>
-    <color name="accent">#4FC3F7</color>
+    <!-- 深空蓝底 + 琥珀橙强调的儿童影院配色 -->
+    <color name="bg_root">#080B14</color>
+    <color name="bg_root_deep">#05070E</color>
+    <color name="bg_card">#151C2E</color>
+    <color name="bg_card_focused">#1D2740</color>
+    <color name="bg_surface">#111627</color>
+    <color name="stroke_card">#26314D</color>
+    <color name="stroke_soft">#1B2335</color>
+
+    <color name="accent">#FF9A4D</color>
+    <color name="accent_deep">#F97316</color>
+    <color name="accent_2">#58C7F3</color>
+    <color name="accent_glow">#40FF9A4D</color>
+
     <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9AA0A6</color>
-    <color name="text_dim">#5A6068</color>
+    <color name="text_secondary">#A8B3C9</color>
+    <color name="text_dim">#6A7590</color>
+    <color name="text_on_accent">#1A0E04</color>
+
     <color name="overlay_text">#141414</color>
     <color name="overlay_text_soft">#1C1C1C</color>
+
+    <color name="scrim_top">#F2080B14</color>
+    <color name="scrim_image_bottom">#CC000000</color>
+    <color name="pill_bg">#141B2C</color>
 </resources>

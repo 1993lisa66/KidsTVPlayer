@@ -52,7 +52,7 @@ class EpisodeCardAdapter(
                 Glide.with(binding.poster)
                     .load(File(posterPath))
                     .centerCrop()
-                    .override(368, 208)
+                    .override(400, 224)
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
                     .into(binding.poster)
@@ -77,8 +77,8 @@ class EpisodeCardAdapter(
                 true
             }
             binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                val scale = if (hasFocus) 1.06f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+                val scale = if (hasFocus) 1.07f else 1f
+                view.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
                 view.elevation = if (hasFocus) 16f else 0f
             }
         }

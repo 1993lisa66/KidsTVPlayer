@@ -2,22 +2,24 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_root"
+    android:background="@drawable/bg_ambient"
+    android:clipChildren="false"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingStart="40dp"
-        android:paddingTop="32dp"
-        android:paddingEnd="40dp">
+        android:paddingStart="44dp"
+        android:paddingTop="28dp"
+        android:paddingEnd="44dp">
 
         <ImageView
             android:id="@+id/poster"
-            android:layout_width="110dp"
-            android:layout_height="165dp"
+            android:layout_width="120dp"
+            android:layout_height="180dp"
             android:background="@drawable/bg_poster"
+            android:clipToOutline="true"
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
@@ -41,7 +43,7 @@
                 style="@style/TextDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp" />
+                android:layout_marginTop="8dp" />
 
             <TextView
                 android:id="@+id/overview"
@@ -56,7 +58,7 @@
                 style="@style/TextDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:text="@string/hint_episodes" />
 
             <LinearLayout
@@ -70,23 +72,26 @@
                     style="@style/WidgetButtonFocus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/episodes_switch_to_card" />
+                    android:text="@string/episodes_switch_to_card"
+                    android:textAllCaps="false" />
 
                 <Button
                     android:id="@+id/btn_cover"
                     style="@style/WidgetButtonFocus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="@string/episodes_set_cover" />
+                    android:layout_marginStart="10dp"
+                    android:text="@string/episodes_set_cover"
+                    android:textAllCaps="false" />
 
                 <Button
                     android:id="@+id/btn_rescan"
                     style="@style/WidgetButtonFocus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="@string/episodes_rescrape" />
+                    android:layout_marginStart="10dp"
+                    android:text="@string/episodes_rescrape"
+                    android:textAllCaps="false" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -95,10 +100,11 @@
         android:id="@+id/grid"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="18dp"
         android:layout_weight="1"
+        android:clipChildren="false"
         android:clipToPadding="false"
-        android:paddingStart="40dp"
-        android:paddingEnd="40dp"
-        android:paddingBottom="32dp" />
+        android:paddingStart="44dp"
+        android:paddingEnd="44dp"
+        android:paddingBottom="40dp" />
 </LinearLayout>

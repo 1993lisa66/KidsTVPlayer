@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 顶栏遮罩：让滚动的海报从标题下方淡出 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#F2080B14"
+        android:centerColor="#E6080B14"
+        android:endColor="#00080B14"
+        android:type="linear" />
+</shape>

@@ -44,12 +44,8 @@ class AlistEntryAdapter(
     class VH(private val binding: ItemAlistEntryBinding) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(entry: AlistEntry) {
-            binding.badge.setText(if (entry.isDir) R.string.alist_badge_dir else R.string.alist_badge_video)
-            binding.badge.setTextColor(
-                androidx.core.content.ContextCompat.getColor(
-                    binding.root.context,
-                    if (entry.isDir) R.color.accent else R.color.text_dim
-                )
+            binding.icon.setImageResource(
+                if (entry.isDir) R.drawable.ic_folder else R.drawable.ic_movie
             )
             binding.title.text = entry.name
             binding.meta.text = if (entry.isDir) {

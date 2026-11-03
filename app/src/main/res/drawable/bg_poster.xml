@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 封面占位底：深色渐变，缺图时也不显得突兀 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#1B1F24" />
-    <corners android:radius="8dp" />
+    <gradient
+        android:angle="315"
+        android:startColor="#232C44"
+        android:endColor="#12182A"
+        android:type="linear" />
+    <corners android:radius="12dp" />
 </shape>

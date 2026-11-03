@@ -94,6 +94,12 @@ class MainActivity : AppCompatActivity() {
         observeScrapeProgress()
         checkLockOnLaunch()
 
+        // 状态胶囊左侧的小圆点：让"正在扫描/刮削"一眼可辨
+        binding.status.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            R.drawable.ic_dot, 0, 0, 0
+        )
+        binding.status.compoundDrawablePadding = dp(8)
+
         // 顶部栏高度随分类数量变化（可能换行），网格留白按实际高度来，避免第一行被压住。
         // 用 layout 监听而不是 post：post 可能跑在首次布局之前，拿到 height=0。
         binding.header.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
@@ -271,9 +277,9 @@ class MainActivity : AppCompatActivity() {
         val label = category ?: "全部"
         val chip = TextView(this).apply {
             text = label
-            textSize = 14f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(9), dp(20), dp(9))
+            setPadding(dp(22), dp(10), dp(22), dp(10))
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip)
             isFocusable = true
             isClickable = true
@@ -281,7 +287,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(10) }
+            ).apply { marginEnd = dp(12) }
         }
         paintChip(chip)
         chip.setOnClickListener { selectCategory(category) }
@@ -324,8 +330,7 @@ class MainActivity : AppCompatActivity() {
             else -> allCollections.filter { it.collection.category == category }
         }
         adapter.submitList(filtered)
-        binding.empty.isVisible =
-            filtered.isEmpty() && scanState !is ScanState.Scanning && allCollections.isNotEmpty()
+        updateEmpty()
         refreshStatus()
     }
 
@@ -333,8 +338,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             ServiceLocator.scanner.state.collect { state ->
                 scanState = state
-                binding.empty.isVisible =
-                    adapter.itemCount == 0 && state !is ScanState.Scanning && allCollections.isNotEmpty()
+                updateEmpty()
                 refreshStatus()
                 if (state is ScanState.Done) {
                     scannedOnce = true
@@ -354,15 +358,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 空状态：库为空、未插 U 盘、当前分类无结果，分别给不同的引导文案，
+     * 不再让首页中间一片空白。
+     */
+    private fun updateEmpty() {
+        val state = scanState
+        val show = adapter.itemCount == 0 && state !is ScanState.Scanning
+        binding.empty.isVisible = show
+        if (!show) return
+        when {
+            state is ScanState.NoStorage -> {
+                binding.emptyTitle.setText(R.string.empty_title_no_usb)
+                binding.emptyNote.setText(R.string.empty_note_no_usb)
+            }
+            allCollections.isEmpty() -> {
+                binding.emptyTitle.setText(R.string.empty_title)
+                binding.emptyNote.setText(R.string.empty_note)
+            }
+            else -> {
+                binding.emptyTitle.setText(R.string.empty_title_filter)
+                binding.emptyNote.setText(R.string.empty_note_filter)
+            }
+        }
+    }
+
     private fun refreshStatus() {
         val scraping = scrapeProgress
+        val state = scanState
+        // 没插 U 盘时，中间的空状态已经说清楚了，底部状态条不再重复一遍
+        binding.status.isVisible = !(state is ScanState.NoStorage && !scraping.running)
         binding.status.text = when {
             scraping.running -> {
                 val suffix = if (scraping.source.isNotBlank()) " · ${scraping.source}" else ""
                 "正在生成封面 ${scraping.done}/${scraping.total}（${scraping.current}）$suffix"
             }
 
-            else -> when (val state = scanState) {
+            else -> when (state) {
                 is ScanState.Scanning -> getString(R.string.status_scanning) + " (${state.scanned})"
                 is ScanState.NoStorage -> getString(R.string.status_no_usb)
                 is ScanState.Failed -> "扫描失败：${state.message}"
