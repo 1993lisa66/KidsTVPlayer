@@ -10,13 +10,14 @@
     android:clipToOutline="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
+    android:foreground="@drawable/bg_card_frame"
     android:orientation="vertical">
 
     <FrameLayout
         android:layout_width="200dp"
         android:layout_height="112dp">
 
-        <ImageView
+        <com.kidstv.player.ui.widget.RoundedTopImageView
             android:id="@+id/poster"
             android:layout_width="match_parent"
             android:layout_height="match_parent"

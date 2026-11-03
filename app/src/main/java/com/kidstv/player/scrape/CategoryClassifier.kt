@@ -1,9 +1,11 @@
 package com.kidstv.player.scrape
 
 /**
- * 合集自动分类。
+ * 合集分类。
  *
- * 不依赖 TMDB 类型：这份素材是 YouTube 导出的儿歌/动画，标题里本来就有大量
+ * **首选是目录结构**：`<根>/<分类>/<合集>/` 的一级目录名就是分类，见
+ * [com.kidstv.player.scan.LibraryLayout]。关键词打分只是「合集直接放在扫描根下」
+ * 时的兜底，不依赖 TMDB：这份素材是 YouTube 导出的儿歌/动画，标题里本来就有大量
  * 中文（含繁体）与英文关键词，按命中词打分比查 TMDB genre 更稳，也不用联网。
  *
  * 打分而不是"先匹配先得"：一个标题往往同时含「兒歌」和「數字」，
@@ -13,8 +15,18 @@ object CategoryClassifier {
 
     const val OTHER = "其他"
 
-    /** 展示顺序即首页筛选项顺序 */
+    /** 兜底分类的展示顺序；目录里自定义的分类排在它们后面 */
     val ALL = listOf("儿歌童谣", "动画卡通", "英语启蒙", "数学认知", "科普认知", "睡前故事", OTHER)
+
+    /**
+     * 首页分类条的排列：先按固定顺序放已知分类，再把目录里的自定义分类按名字排在后面。
+     * 这样「其他」不会因为目录名排序跑到中间，自定义分类也不会被丢掉。
+     */
+    fun order(present: Collection<String>): List<String> {
+        val known = ALL.filter { it in present }
+        val extras = present.filter { it !in ALL }.sorted()
+        return known + extras
+    }
 
     private val RULES: List<Pair<String, List<String>>> = listOf(
         "英语启蒙" to listOf(

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
+import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.MediaItemEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -114,14 +115,70 @@ class ScrapeEngine(
         return done
     }
 
-    /** 一次刮削任务的共享缓存：TMDB 匹配结果与已下载的合集海报 */
+    /** 一次刮削任务的共享缓存：合集封面只解一次 */
     private class RunState(val tmdb: TmdbClient) {
-        val matchCache = HashMap<String, TmdbMatch?>()
-        val downloadedCollections = HashMap<Long, File?>()
+        /** 合集 id → 封面路径（value 为 null 表示这个合集确实没有封面，不再重试） */
+        val coverCache = HashMap<Long, String?>()
         var lastSource: String = ""
 
         /** 本次真正产出封面的条数，用于判断采集链是否有效 */
         var produced: Int = 0
+    }
+
+    /**
+     * 合集封面解析：目录封面 > TMDB > 无。
+     *
+     * 目录结构约定里，封面由家长放在合集目录（poster.jpg），
+     * 这里只是兜底：扫描阶段没导入成功（老库升级、手动换图）时再补一次。
+     * 结果按合集缓存，一个合集只解一次——900 个视频不会再触发 900 次查图/联网/截帧。
+     */
+    private suspend fun resolveCollectionCover(
+        collection: CollectionEntity?,
+        dir: File?,
+        state: RunState
+    ): String? {
+        if (collection == null) return null
+        if (state.coverCache.containsKey(collection.id)) return state.coverCache[collection.id]
+
+        // 1) 已有可用封面（扫描导入 / 家长手动设置）
+        val existing = collection.posterPath?.takeIf { it.isNotBlank() && File(it).exists() }
+        if (existing != null) {
+            state.coverCache[collection.id] = existing
+            return existing
+        }
+
+        // 2) 目录里的图片
+        val dirSource = CoverHelper.preferredImage(CoverHelper.localImages(dir))
+        if (dirSource != null) {
+            val dest = collectionPosterFile(collection.id)
+            if (CoverHelper.importCover(dirSource, dest)) {
+                repository.updateCollectionPoster(collection.id, dest.absolutePath)
+                state.lastSource = "目录封面"
+                state.coverCache[collection.id] = dest.absolutePath
+                return dest.absolutePath
+            }
+        }
+
+        // 3) TMDB（每个合集只查一次）
+        if (state.tmdb.enabled) {
+            val match = state.tmdb.searchTv(collection.title)
+                ?: state.tmdb.searchMovie(collection.title, null)
+            if (match != null) {
+                if (collection.overview.isNullOrBlank() && !match.overview.isNullOrBlank()) {
+                    repository.fillCollectionOverview(collection.id, match.overview)
+                }
+                val dest = collectionPosterFile(collection.id)
+                if (state.tmdb.downloadPoster(match.posterPath.orEmpty(), dest)) {
+                    repository.updateCollectionPoster(collection.id, dest.absolutePath)
+                    state.lastSource = "TMDB"
+                    state.coverCache[collection.id] = dest.absolutePath
+                    return dest.absolutePath
+                }
+            }
+        }
+
+        state.coverCache[collection.id] = null
+        return null
     }
 
     /** @return 本条是否拿到了封面（拿不到时仍会写 scraped=1，避免每次启动都重试同一批死文件） */
@@ -137,8 +194,7 @@ class ScrapeEngine(
         var title = item.title
         var year = item.year
         var overview = item.overview
-        var tmdbId = item.tmdbId
-        var poster: String? = item.posterPath?.takeIf { File(it).exists() }
+        val tmdbId = item.tmdbId
 
         // 1) NFO（本地优先，零网络）
         val nfo = runCatching { NfoParser.findNfo(video)?.let { NfoParser.parse(it) } }.getOrNull()
@@ -154,94 +210,44 @@ class ScrapeEngine(
             }
         }
 
-        // 2) 同目录图片
-        val dirImages = CoverHelper.localImages(video.parentFile)
-        if (poster == null) {
-            val preferred = CoverHelper.preferredImage(dirImages)
-            if (preferred != null) {
-                val dest = posterFile(item.id)
-                if (CoverHelper.importImage(preferred, dest)) {
-                    poster = dest.absolutePath
-                    state.lastSource = "本地图片"
-                }
-            }
-        }
+        val collection = item.collectionId?.let { repository.collection(it) }
 
-        // 3) TMDB：按合集匹配一次，海报下载一次，整集合集复用
-        if (poster == null && state.tmdb.enabled) {
-            val collectionId = item.collectionId
-            val collection = collectionId?.let { repository.collection(it) }
-            val query = collection?.title ?: title
-            val isEpisode = item.season != null || item.episode != null
+        // 2) 合集封面：目录图片优先，整集合集共用一张
+        val cover = resolveCollectionCover(collection, video.parentFile, state)
 
-            val key = "$collectionId|$query|$isEpisode"
-            val match = state.matchCache.getOrPut(key) {
-                if (isEpisode) {
-                    state.tmdb.searchTv(query) ?: state.tmdb.searchMovie(query, year)
-                } else {
-                    state.tmdb.searchMovie(query, year) ?: state.tmdb.searchTv(query)
-                }
-            }
-
-            if (match != null) {
-                tmdbId = match.id
-                if (overview.isNullOrBlank()) overview = match.overview
-                if (year.isNullOrBlank()) year = match.year
-
-                val downloaded = if (collectionId != null) {
-                    state.downloadedCollections.getOrPut(collectionId) {
-                        downloadCollectionPoster(collectionId, match, state.tmdb)
-                    }
-                } else {
-                    downloadCollectionPoster(-item.id, match, state.tmdb)
-                }
-
-                if (downloaded != null) {
-                    val dest = posterFile(item.id)
-                    if (copyFile(downloaded, dest)) {
-                        poster = dest.absolutePath
-                        state.lastSource = "TMDB"
-                    }
-                }
-            }
-        }
-
-        // 4) 视频截帧兜底（取 1/3 处，避开片头黑场）
-        if (poster == null || !File(poster).exists()) {
-            val dest = posterFile(item.id)
-            var duration = item.durationMs
-            if (duration <= 0L) {
-                duration = probeDuration(video)
-                if (duration > 0L) repository.saveDuration(item.id, duration)
-            }
-            if (CoverHelper.extractBestFrame(video, duration, dest)) {
-                poster = dest.absolutePath
-                state.lastSource = "视频截图"
-            }
+        // 3) 没有合集封面时才逐集截帧兜底（目录规范下不会走到这里）
+        val poster: String? = when {
+            cover != null -> cover
+            else -> item.posterPath?.takeIf { File(it).exists() } ?: framePoster(item, video, state)
         }
 
         repository.saveScrape(item.id, poster, overview, year, tmdbId)
 
-        // 合集封面/简介只补空值，不覆盖家长手动设置的
-        item.collectionId?.let { collectionId ->
-            val collection = repository.collection(collectionId)
-            if (collection != null) {
-                val collectionHasPoster =
-                    !collection.posterPath.isNullOrBlank() && File(collection.posterPath).exists()
-                if (!collectionHasPoster) {
-                    val fromCollection = collectionPosterFile(collectionId)
-                    if (fromCollection.exists()) {
-                        repository.updateCollectionPoster(collectionId, fromCollection.absolutePath)
-                    } else if (poster != null) {
-                        repository.updateCollectionPoster(collectionId, poster)
-                    }
-                }
-                if (collection.overview.isNullOrBlank() && !overview.isNullOrBlank()) {
-                    repository.fillCollectionOverview(collectionId, overview)
-                }
-            }
+        // 合集简介只补空值，不覆盖家长手动填的
+        if (collection != null && collection.overview.isNullOrBlank() && !overview.isNullOrBlank()) {
+            repository.fillCollectionOverview(collection.id, overview)
         }
         return poster != null
+    }
+
+    /** 最后一档兜底：视频第 1/3 处截帧（避开片头黑场） */
+    private suspend fun framePoster(
+        item: MediaItemEntity,
+        video: File,
+        state: RunState
+    ): String? {
+        val dest = posterFile(item.id)
+        var duration = item.durationMs
+        if (duration <= 0L) {
+            duration = probeDuration(video)
+            if (duration > 0L) repository.saveDuration(item.id, duration)
+        }
+        return if (CoverHelper.extractBestFrame(video, duration, dest)) {
+            state.lastSource = "视频截图"
+            dest.absolutePath
+        } else {
+            null
+        }
     }
 
     /** 分类失败不该让整轮刮削失败，所以吞掉异常只记日志 */
@@ -249,12 +255,6 @@ class ScrapeEngine(
         runCatching { repository.classifyCollections() }
             .onSuccess { if (it > 0) Log.i(TAG, "自动分类完成：$it 个合集") }
             .onFailure { Log.w(TAG, "自动分类失败：${it.message}") }
-    }
-
-    private fun downloadCollectionPoster(collectionKey: Long, match: TmdbMatch, tmdb: TmdbClient): File? {
-        val dest = collectionPosterFile(collectionKey)
-        if (dest.exists() && dest.length() > 0) return dest
-        return if (tmdb.downloadPoster(match.posterPath.orEmpty(), dest)) dest else null
     }
 
     private fun probeDuration(video: File): Long {
@@ -269,14 +269,6 @@ class ScrapeEngine(
             runCatching { retriever.release() }
         }
     }
-
-    private fun copyFile(source: File, dest: File): Boolean = runCatching {
-        dest.parentFile?.mkdirs()
-        source.inputStream().use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
-        }
-        dest.length() > 0
-    }.getOrDefault(false)
 
     fun posterDir(): File = File(context.filesDir, "posters").apply { mkdirs() }
 

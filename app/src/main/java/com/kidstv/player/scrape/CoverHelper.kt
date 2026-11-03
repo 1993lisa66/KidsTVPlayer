@@ -24,6 +24,10 @@ object CoverHelper {
     /** 平均亮度低于该值视为片头黑场，需要换时间点重取 */
     private const val DARK_LUMA = 22
 
+    /** 小于这个尺寸的 jpg 封面直接原样拷贝，不做重编码 */
+    private const val DIRECT_COPY_MAX_WIDTH = 1600
+    private const val DIRECT_COPY_MAX_BYTES = 600L * 1024L
+
     /** 常用取样点（时长百分比） */
     val SAMPLE_RATIOS = floatArrayOf(0f, 0.15f, 0.3f, 0.5f, 0.7f, 0.9f)
 
@@ -152,6 +156,32 @@ object CoverHelper {
         if (scaled !== frame) scaled.recycle()
         dest.length() > 0
     }.getOrDefault(false)
+
+    /**
+     * 导入「合集封面」：目录里家长放好的 poster.jpg。
+     *
+     * 这类图通常已经是 16:9 的成片封面（实测 768×432 / 60KB 左右），
+     * 原样拷贝比「解码 → 缩放 → 重编码」又快又清晰，也省掉一次 Bitmap 分配；
+     * 只有超大图才走压缩路径，避免 1.5GB 机型解码大图 OOM。
+     */
+    fun importCover(source: File, dest: File): Boolean {
+        if (!source.exists() || source.length() == 0L) return false
+        val small = runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(source.absolutePath, bounds)
+            bounds.outWidth in 1..DIRECT_COPY_MAX_WIDTH &&
+                source.length() <= DIRECT_COPY_MAX_BYTES &&
+                source.extension.lowercase() in setOf("jpg", "jpeg")
+        }.getOrDefault(false)
+
+        if (!small) return importImage(source, dest)
+
+        return runCatching {
+            dest.parentFile?.mkdirs()
+            source.copyTo(dest, overwrite = true)
+            dest.length() > 0
+        }.getOrDefault(false)
+    }
 
     /** 复制并压缩本地图片（同目录 poster.jpg / 自定义图片）。用 BitmapFactory 抽样解码，避免大图 OOM */
     fun importImage(source: File, dest: File): Boolean {

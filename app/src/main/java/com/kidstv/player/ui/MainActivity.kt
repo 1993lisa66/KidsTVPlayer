@@ -139,7 +139,8 @@ class MainActivity : AppCompatActivity() {
     private fun syncGridTopPadding() {
         val headerHeight = binding.header.height
         if (headerHeight <= 0) return
-        val top = headerHeight + dp(8)
+        // 留出 14dp：聚焦卡片会放大 7%，贴着顶栏时上半截会被顶栏压住
+        val top = headerHeight + dp(14)
         if (binding.grid.paddingTop == top) return
         binding.grid.setPadding(
             binding.grid.paddingLeft,
@@ -328,7 +329,8 @@ class MainActivity : AppCompatActivity() {
             listOf("儿歌童谣", "动画卡通", "英语启蒙", "数学认知", "科普认知", "睡前故事", "其他", "未分类")
                 .forEach { entries.add(it) }
         } else {
-            CategoryClassifier.ALL.filter { it in present }.forEach { entries.add(it) }
+            // 分类来自目录结构（<根>/<分类>/<合集>），按固定顺序优先、自定义分类居后排列
+            CategoryClassifier.order(present).forEach { entries.add(it) }
             if (hasUncategorized) entries.add(UNCATEGORIZED)
         }
 

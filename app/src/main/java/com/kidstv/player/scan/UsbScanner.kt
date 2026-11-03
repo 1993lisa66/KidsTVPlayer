@@ -7,6 +7,7 @@ import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.db.MediaItemEntity
+import com.kidstv.player.scrape.CoverHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -84,6 +85,10 @@ class UsbScanner(
         // 同一目录下的文件共享合集，缓存掉重复的 ensureCollection 查询
         val collectionCache = HashMap<String, Long>()
 
+        // 已处理过封面的合集：21 个合集只需导入 21 次，而不是每个视频都去找一遍图
+        val coverChecked = HashSet<Long>()
+        var covers = 0
+
         suspend fun flush() {
             if (pending.isEmpty()) return
             added += repository.saveScanned(pending.toList())
@@ -96,10 +101,20 @@ class UsbScanner(
                     val dirPath = file.parent ?: ""
                     val existing = repository.mediaByPath(file.absolutePath)
                     val parsed = FilenameParser.parse(file.name)
+                    // 目录即分类：<根>/<分类>/<合集>/<集>.mp4
+                    val dirCategory = LibraryLayout.categoryOf(dirPath, root.absolutePath)
                     val collectionId = collectionCache[dirPath] ?: repository.ensureCollection(
                         dirPath,
-                        FilenameParser.collectionTitleFromDir(dirPath, parsed.title)
+                        FilenameParser.collectionTitleFromDir(dirPath, parsed.title),
+                        dirCategory
                     ).also { collectionCache[dirPath] = it }
+
+                    // 合集封面：目录里的 poster.jpg / cover.png，扫完就能显示，不用等刮削
+                    if (coverChecked.add(collectionId) &&
+                        importCollectionCover(collectionId, file.parentFile)
+                    ) {
+                        covers++
+                    }
 
                     pending.add(toEntity(file, parsed, collectionId, existing).also { seenIds.add(it.id) })
                     found++
@@ -118,7 +133,7 @@ class UsbScanner(
         Log.i(
             TAG,
             "扫描完成：共 $found 个视频，新增 $added 个，跳过 $skipped 个不可读条目，" +
-                "耗时 ${System.currentTimeMillis() - startedAt}ms"
+                "导入封面 $covers 张，耗时 ${System.currentTimeMillis() - startedAt}ms"
         )
         if (skipped > 0) {
             Log.w(TAG, "有 $skipped 个文件/目录因名字过长或含特殊字符无法被系统读取，已跳过（不会出现在列表里）")
@@ -143,6 +158,41 @@ class UsbScanner(
             done++
         }
         Log.i(TAG, "探测补全：$done/${pending.size} 个，耗时 ${System.currentTimeMillis() - startedAt}ms")
+    }
+
+    /**
+     * 从合集目录里导入封面。
+     *
+     * 目录约定里封面就是家长自己放的 poster.jpg（通常已是 16:9），
+     * 扫描阶段直接拷到应用私有目录，首页立刻有图，
+     * 也就省掉了「逐集截帧」这种既慢又糊的兜底流程。
+     *
+     * 已有封面时只在两种情况下重导：
+     *   1. 这张封面本来就是我们从这个目录导进去的（`posters/c<id>.jpg`）；
+     *   2. 目录里的图比它新（家长换了封面）。
+     * 家长在电视上手动设过的封面（别的文件）不动。
+     *
+     * @return 是否真的写入了新封面
+     */
+    private suspend fun importCollectionCover(collectionId: Long, dir: File?): Boolean {
+        if (dir == null) return false
+        val collection = repository.collection(collectionId) ?: return false
+        val dest = File(File(context.filesDir, "posters").apply { mkdirs() }, "c$collectionId.jpg")
+        val source = CoverHelper.preferredImage(CoverHelper.localImages(dir)) ?: return false
+
+        val current = collection.posterPath
+        if (!current.isNullOrBlank() && File(current).exists()) {
+            // 不是我们导入的那张 = 家长手动设的封面，保持不动
+            if (current != dest.absolutePath) return false
+            // 是我们导入的，但目录里的图没更新，也不用重拷
+            if (source.lastModified() <= dest.lastModified()) return false
+        }
+
+        if (!CoverHelper.importCover(source, dest)) return false
+        if (current != dest.absolutePath) {
+            repository.updateCollectionPoster(collectionId, dest.absolutePath)
+        }
+        return true
     }
 
     private fun toEntity(

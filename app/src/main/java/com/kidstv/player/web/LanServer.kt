@@ -188,7 +188,9 @@ class LanServer(
             .put("source", scrape.source)
 
         val collectionArray = JSONArray()
+        val presentCategories = LinkedHashSet<String>()
         repository.collectionsWithCount().forEach { item ->
+            item.collection.category?.takeIf { it.isNotBlank() }?.let { presentCategories.add(it) }
             collectionArray.put(
                 JSONObject()
                     .put("id", item.collection.id)
@@ -238,7 +240,11 @@ class LanServer(
                     .put("configured", tmdb.enabled)
                     .put("proxy", tmdb.proxyBase)
             )
-            .put("categories", JSONArray(CategoryClassifier.ALL))
+            // 下拉选项 = 固定分类 + 目录结构里出现的自定义分类
+            .put(
+                "categories",
+                JSONArray(CategoryClassifier.order(CategoryClassifier.ALL.toSet() + presentCategories))
+            )
             .put("collections", collectionArray)
             .put("alist", buildAlistState())
     }

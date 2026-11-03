@@ -6,6 +6,7 @@ import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.MediaDao
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.data.db.ResumeItem
+import com.kidstv.player.scan.LibraryLayout
 import com.kidstv.player.scrape.CategoryClassifier
 import kotlinx.coroutines.flow.Flow
 
@@ -75,12 +76,19 @@ class MediaRepository(
 
     /**
      * 取或建合集：优先按目录归组，目录为空时按标题（电影系列 / NFO set）。
+     *
+     * @param category 目录结构给出的分类（一级目录名）。非空时以目录为准回写，
+     *                因为「分类 = 目录」是家长定的规则，重扫后必须保持一致；
+     *                为空则保持原值不变，留给关键词分类器兜底。
      */
-    suspend fun ensureCollection(dirPath: String?, title: String): Long {
+    suspend fun ensureCollection(dirPath: String?, title: String, category: String? = null): Long {
         val existing = if (!dirPath.isNullOrBlank()) collectionDao.byDir(dirPath) else null
         if (existing != null) {
             // 命名规则升级后要回写旧记录，否则历史数据会一直沿用老名字
             if (existing.title != title) collectionDao.updateTitle(existing.id, title)
+            if (!category.isNullOrBlank() && existing.category != category) {
+                collectionDao.updateCategory(existing.id, category)
+            }
             return existing.id
         }
 
@@ -91,6 +99,7 @@ class MediaRepository(
             CollectionEntity(
                 title = title,
                 dirPath = dirPath?.takeIf { it.isNotBlank() },
+                category = category?.takeIf { it.isNotBlank() },
                 sortOrder = 0
             )
         )
@@ -110,14 +119,28 @@ class MediaRepository(
         collectionDao.updateCategory(id, category)
 
     /**
-     * 给合集打分类标签。只填还没分类的，家长手工选过的不会被覆盖。
+     * 给合集打分类标签。
+     *
+     * 优先用目录结构（`<根>/<分类>/<合集>` 的父目录名）：这是家长定的规则，
+     * 重扫 / 重新分类都必须以它为准。只有目录里看不出分类（合集直接放在扫描根下）
+     * 时才回落到关键词打分；家长手工改过的分类不在自动流程里被覆盖。
+     *
      * @param force true 时清空重算（网页端的"重新分类"）
      * @return 本次改动条数
      */
     suspend fun classifyCollections(force: Boolean = false): Int {
         if (force) collectionDao.clearCategories()
+        val roots = settings.roots()
         var changed = 0
         collectionDao.all().forEach { collection ->
+            val fromDir = LibraryLayout.categoryOf(collection.dirPath, roots)
+            if (fromDir != null) {
+                if (collection.category != fromDir) {
+                    collectionDao.updateCategory(collection.id, fromDir)
+                    changed++
+                }
+                return@forEach
+            }
             if (!force && !collection.category.isNullOrBlank()) return@forEach
             // 取十几条样本就够判断，全量读进来在 63 集的合集上没必要
             val samples = mediaDao.byCollection(collection.id).take(12).map { it.title }

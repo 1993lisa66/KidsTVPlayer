@@ -1,22 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 海报卡：聚焦时琥珀描边 + 提亮底色 -->
+<!--
+    海报卡底：只负责"实心 + 圆角"。
+    描边拆到 bg_card_frame 用 foreground 画在最上层 ——
+    封面图是子 View，会盖住背景里的圆角和描边，卡片顶部就会变成直角、焦点框上边也看不见。
+-->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <solid android:color="@color/bg_card_focused" />
-            <corners android:radius="16dp" />
-            <stroke
-                android:width="2dp"
-                android:color="@color/accent" />
+            <corners android:radius="8dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <solid android:color="@color/bg_card" />
-            <corners android:radius="16dp" />
-            <stroke
-                android:width="1dp"
-                android:color="@color/stroke_soft" />
+            <corners android:radius="8dp" />
         </shape>
     </item>
 </selector>
