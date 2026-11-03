@@ -127,6 +127,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         scanIfEmpty()
 
+        // 冷启动 / 从后台回到海报墙时播一次欢迎语；进程内只播一次，避免反复进出活动时吵
+        if (!welcomed) {
+            welcomed = true
+            com.kidstv.player.util.TtsController.play(R.raw.tts_welcome)
+        }
+
         // 从播放页 / 设置页回到海报墙时，原来那张卡可能已经被回收，窗口里就没人拿焦点了，
         // 遥控器会短暂"失灵"。这里补一次，保证回到首页就能直接操作。
         binding.grid.postDelayed({
@@ -446,5 +452,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val GRID_SPAN = 4
         private const val UNCATEGORIZED = "未分类"
+        @Volatile private var welcomed = false
     }
 }

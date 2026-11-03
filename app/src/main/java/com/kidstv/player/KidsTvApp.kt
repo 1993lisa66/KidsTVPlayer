@@ -20,6 +20,9 @@ class KidsTvApp : Application() {
         ServiceLocator.init(this)
         createNotificationChannel()
 
+        // 语音播报引擎：开机欢迎与熄屏提示都走它。异步初始化，不阻塞冷启动。
+        com.kidstv.player.util.TtsController.init(this)
+
         // 启动时修正跨天计数（若上次运行是昨天，今日累计清零）
         ServiceLocator.appScope.launch(Dispatchers.IO) {
             runCatching { ServiceLocator.settings.rolloverIfNeeded() }

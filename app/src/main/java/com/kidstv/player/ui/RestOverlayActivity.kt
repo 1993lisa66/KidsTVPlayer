@@ -116,6 +116,14 @@ class RestOverlayActivity : AppCompatActivity() {
 
         binding.mathPanel.isVisible = false
 
+        // 熄屏语音：让小孩不用盯着屏幕就知道该歇了
+        val ttsRes = if (reason == RestReason.DAILY_LIMIT) {
+            R.raw.tts_daily
+        } else {
+            R.raw.tts_session
+        }
+        com.kidstv.player.util.TtsController.play(ttsRes)
+
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
             difficulty = config.difficulty

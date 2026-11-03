@@ -3,11 +3,7 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <gradient
-                android:angle="315"
-                android:startColor="#FFB067"
-                android:endColor="#F2703C"
-                android:type="linear" />
+            <solid android:color="@color/accent" />
             <corners android:radius="22dp" />
         </shape>
     </item>
