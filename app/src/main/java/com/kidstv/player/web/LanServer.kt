@@ -3,9 +3,11 @@ package com.kidstv.player.web
 import android.content.Context
 import android.util.Log
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.AlistConfig
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.WatchConfig
+import com.kidstv.player.data.alist.AlistClient
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
 import com.kidstv.player.scrape.CategoryClassifier
@@ -151,6 +153,9 @@ class LanServer(
             "/api/tmdb" -> respondJson(socket, 200, saveTmdb(request.form))
             "/api/pin" -> respondJson(socket, 200, savePin(request.form))
             "/api/roots" -> respondJson(socket, 200, saveRoots(request.form))
+            "/api/alist" -> respondJson(socket, 200, saveAlist(request.form))
+            "/api/alist/test" -> respondJson(socket, 200, testAlist(request.form))
+            "/api/alist/browse" -> respondJson(socket, 200, browseAlist(request.query))
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
             "/api/action" -> respondJson(socket, 200, runAction(request.form))
             else -> respondJson(socket, 404, JSONObject().put("error", "unknown api"))
@@ -235,6 +240,24 @@ class LanServer(
             )
             .put("categories", JSONArray(CategoryClassifier.ALL))
             .put("collections", collectionArray)
+            .put("alist", buildAlistState())
+    }
+
+    /**
+     * Alist 节点。密码只回 hasPassword，不回显明文 ——
+     * 网页端任何设备都能连，明文等于把网盘密码挂在墙上。
+     *
+     * Alist 只做「电视端浏览点播」，不同步进媒体库，所以这里不再有同步进度字段。
+     */
+    private suspend fun buildAlistState(): JSONObject {
+        val alist = settings.alist()
+        return JSONObject()
+            .put("baseUrl", alist.baseUrl)
+            .put("username", alist.username)
+            .put("hasPassword", alist.password.isNotBlank())
+            .put("rootPath", alist.rootPath)
+            .put("enabled", alist.enabled)
+            .put("usable", alist.usable)
     }
 
     private fun saveConfig(form: Map<String, String>): JSONObject = runBlocking {
@@ -260,8 +283,89 @@ class LanServer(
         JSONObject().put("ok", true).put("configured", key.isNotBlank())
     }
 
-    private fun savePin(form: Map<String, String>): JSONObject = runBlocking {
-        val pin = form["pin"]?.trim().orEmpty()
+    /**
+     * 保存 Alist 配置。
+     *
+     * 密码留空 = 不修改。网页端 4 秒轮询一次，如果每次提交都带密码，
+     * 只改根目录时很容易把已存的密码覆盖成空串。
+     */
+    private fun saveAlist(form: Map<String, String>): JSONObject = runBlocking {
+        if (form.isEmpty()) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "空请求")
+        }
+        val old = settings.alist()
+        val config = AlistConfig(
+            baseUrl = form["baseUrl"]?.trim() ?: old.baseUrl,
+            username = form["username"]?.trim() ?: old.username,
+            password = form["password"]?.takeIf { it.isNotBlank() } ?: old.password,
+            rootPath = form["rootPath"]?.trim()?.ifBlank { "/" } ?: old.rootPath,
+            enabled = form.boolOr("enabled", old.enabled)
+        )
+        settings.saveAlist(config)
+        Log.i(
+            TAG,
+            "网页端更新 Alist：${config.baseUrl} root=${config.rootPath} enabled=${config.enabled}"
+        )
+        JSONObject().put("ok", true).put("alist", buildAlistState())
+    }
+
+    /** 测试连接：用表单里填的（可能还没保存）配置登录一次并列出根目录 */
+    private fun testAlist(form: Map<String, String>): JSONObject = runBlocking {
+        val old = settings.alist()
+        val config = AlistConfig(
+            baseUrl = form["baseUrl"]?.trim()?.ifBlank { old.baseUrl } ?: old.baseUrl,
+            username = form["username"]?.trim()?.ifBlank { old.username } ?: old.username,
+            password = form["password"]?.takeIf { it.isNotBlank() } ?: old.password,
+            rootPath = form["rootPath"]?.trim()?.ifBlank { old.rootPath } ?: old.rootPath,
+            enabled = true
+        )
+        if (config.baseUrl.isBlank()) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没填 Alist 地址")
+        }
+        runCatching { ServiceLocator.alistClient(config).verify() }.fold(
+            { count ->
+                JSONObject().put("ok", true).put("message", "连接成功，根目录 $count 项")
+            },
+            { error ->
+                JSONObject().put("ok", false).put("error", error.message ?: "连接失败")
+            }
+        )
+    }
+
+    /** 目录浏览器：家长在网页端可以先看清结构，再决定把根路径填到哪一层 */
+    private fun browseAlist(query: Map<String, String>): JSONObject = runBlocking {
+        val saved = settings.alist()
+        if (!saved.usable) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没启用 Alist")
+        }
+        // 空字符串表示「回到配置里的根路径」，方便网页端返回上一层
+        val path = query["path"]?.takeIf { it.isNotBlank() } ?: saved.normalizedRoot
+
+        runCatching { ServiceLocator.alistClient().list(path) }.fold(
+            { entries ->
+                val array = JSONArray()
+                entries.filter { !it.name.startsWith(".") }.forEach { entry ->
+                    array.put(
+                        JSONObject()
+                            .put("name", entry.name)
+                            .put("path", entry.path)
+                            .put("dir", entry.isDir)
+                            .put("size", entry.size)
+                            .put(
+                                "video",
+                                !entry.isDir && AlistClient.isUsableVideo(entry.name, entry.size)
+                            )
+                    )
+                }
+                JSONObject().put("ok", true).put("path", path).put("entries", array)
+            },
+            { error ->
+                JSONObject().put("ok", false).put("error", error.message ?: "列目录失败")
+            }
+        )
+    }
+
+    private fun savePin(form: Map<String, String>): JSONObject = runBlocking {        val pin = form["pin"]?.trim().orEmpty()
         if (pin.length != 4 || pin.toIntOrNull() == null) {
             return@runBlocking JSONObject().put("ok", false).put("error", "PIN 必须是 4 位数字")
         }
@@ -293,6 +397,9 @@ class LanServer(
                 ServiceLocator.scanner.scanAsync()
                 JSONObject().put("ok", true).put("message", "已开始扫描")
             }
+
+            "alistSync" -> JSONObject().put("ok", false)
+                .put("error", "已改为在电视首页「Alist 网盘」里直接浏览播放")
 
             "scrape" -> {
                 ServiceLocator.scraper.scrapeAsync(force = false)

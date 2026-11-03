@@ -183,11 +183,21 @@ interface MediaDao {
     @Query("SELECT COUNT(*) FROM media_item WHERE offline = 0")
     suspend fun countOnline(): Int
 
+    /** 全量置离线，本次真正扫到的条目随后会被置回在线 */
     @Query("UPDATE media_item SET offline = 1")
     suspend fun markAllOffline()
 
     @Query("UPDATE media_item SET offline = 0 WHERE id IN (:ids)")
     suspend fun markOnlineByIds(ids: List<Long>)
+
+    /**
+     * 旧版本 Alist 同步功能留下的条目。
+     *
+     * Alist 现在只做「浏览点播」，不再进媒体库；升级后第一次启动时清掉这些行，
+     * 免得海报墙上挂着一堆点开才发现要联网的合集。
+     */
+    @Query("DELETE FROM media_item WHERE filePath LIKE 'alist://%'")
+    suspend fun deleteRemoteMedia()
 
     /**
      * 扫描结束后的离线状态刷新：本次扫到的置在线，其余置离线。

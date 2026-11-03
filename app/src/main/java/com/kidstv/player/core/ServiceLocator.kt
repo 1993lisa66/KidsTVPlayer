@@ -1,8 +1,10 @@
 package com.kidstv.player.core
 
 import android.content.Context
+import com.kidstv.player.data.AlistConfig
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
+import com.kidstv.player.data.alist.AlistClient
 import com.kidstv.player.data.db.AppDatabase
 import com.kidstv.player.scan.UsbScanner
 import com.kidstv.player.scrape.ScrapeEngine
@@ -38,4 +40,24 @@ object ServiceLocator {
     val scanner: UsbScanner by lazy { UsbScanner(appContext, repository, settings) }
 
     val scraper: ScrapeEngine by lazy { ScrapeEngine(appContext, repository, settings) }
+
+    /**
+     * 当前配置对应的 Alist 客户端。配置没变就复用同一个实例，
+     * 这样 token 不会每次起播都重新登录一次（电视上多一次往返就是几百毫秒）。
+     */
+    @Volatile
+    private var cachedAlist: Pair<AlistConfig, AlistClient>? = null
+
+    suspend fun alistClient(): AlistClient {
+        val config = settings.alist()
+        cachedAlist?.let { (cached, client) -> if (cached == config) return client }
+        return synchronized(this) {
+            val fresh = AlistClient(config)
+            cachedAlist = config to fresh
+            fresh
+        }
+    }
+
+    /** 用「还没保存」的配置测连接，网页端点测试时用 */
+    fun alistClient(config: AlistConfig): AlistClient = AlistClient(config)
 }

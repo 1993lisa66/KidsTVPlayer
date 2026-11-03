@@ -50,6 +50,30 @@ data class TmdbConfig(
     val enabled: Boolean get() = apiKey.isNotBlank()
 }
 
+/**
+ * Alist 服务端配置。账号密码只存在电视本机 DataStore 里，
+ * 网页端读取时只回 isPassSet，不回显明文。
+ */
+data class AlistConfig(
+    val baseUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    /** 只在 Alist 内同步这个目录以下的视频，避免把整个网盘拉进来 */
+    val rootPath: String = "/",
+    val enabled: Boolean = false
+) {
+    /** 地址和账号都齐了才算可用；Alist 允许匿名访问时 username 可以为空 */
+    val usable: Boolean get() = enabled && baseUrl.isNotBlank()
+
+    val normalizedBase: String
+        get() = baseUrl.trim().trimEnd('/').let {
+            if (it.isEmpty()) it else if (it.startsWith("http")) it else "http://$it"
+        }
+
+    val normalizedRoot: String
+        get() = "/" + rootPath.trim().trim('/')
+}
+
 class SettingsStore(private val context: Context) {
 
     val configFlow: Flow<WatchConfig> = context.dataStore.data.map { p ->
@@ -73,6 +97,28 @@ class SettingsStore(private val context: Context) {
 
     /** 合集内视图样式：0 列表 / 1 卡片 */
     val episodeViewFlow: Flow<Int> = context.dataStore.data.map { p -> p[EP_VIEW] ?: 0 }
+
+    val alistFlow: Flow<AlistConfig> = context.dataStore.data.map { p -> p.toAlist() }
+
+    suspend fun alist(): AlistConfig = alistFlow.first()
+
+    suspend fun saveAlist(config: AlistConfig) {
+        context.dataStore.edit { p ->
+            p[ALIST_BASE] = config.normalizedBase
+            p[ALIST_USER] = config.username.trim()
+            p[ALIST_PASS] = config.password
+            p[ALIST_ROOT] = config.normalizedRoot
+            p[ALIST_ENABLED] = config.enabled
+        }
+    }
+
+    private fun Preferences.toAlist(): AlistConfig = AlistConfig(
+        baseUrl = this[ALIST_BASE] ?: "",
+        username = this[ALIST_USER] ?: "",
+        password = this[ALIST_PASS] ?: "",
+        rootPath = this[ALIST_ROOT] ?: "/",
+        enabled = this[ALIST_ENABLED] ?: false
+    )
 
     suspend fun episodeView(): Int = episodeViewFlow.first()
 
@@ -212,6 +258,11 @@ class SettingsStore(private val context: Context) {
         private val EP_VIEW = intPreferencesKey("episode_view_mode")
         private val LAN_CODE = stringPreferencesKey("lan_code")
         private val LAN_ENABLED = booleanPreferencesKey("lan_enabled")
+        private val ALIST_BASE = stringPreferencesKey("alist_base")
+        private val ALIST_USER = stringPreferencesKey("alist_user")
+        private val ALIST_PASS = stringPreferencesKey("alist_pass")
+        private val ALIST_ROOT = stringPreferencesKey("alist_root")
+        private val ALIST_ENABLED = booleanPreferencesKey("alist_enabled")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")

@@ -49,6 +49,15 @@
                 android:text="@string/main_refresh" />
 
             <Button
+                android:id="@+id/btn_alist"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:text="@string/main_alist"
+                android:textAllCaps="false" />
+
+            <Button
                 android:id="@+id/btn_parent"
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"

@@ -12,6 +12,19 @@
 
     <string name="main_parent">家长设置</string>
     <string name="main_refresh">刷新媒体库</string>
+    <string name="main_alist">Alist 网盘</string>
+
+    <!-- Alist 目录浏览 -->
+    <string name="alist_title">Alist 网盘</string>
+    <string name="alist_hint">OK 进入目录 / 播放视频 · 返回键上一层 · MENU 回根目录</string>
+    <string name="alist_loading">正在读取目录…</string>
+    <string name="alist_empty">这个目录里没有视频</string>
+    <string name="alist_not_configured">还没有配置 Alist。请在手机浏览器打开 %1$s 填写地址和账号</string>
+    <string name="alist_failed">读取失败：%1$s\n\n按 OK 重试</string>
+    <string name="alist_dir_count">%1$d 个目录 · %2$d 个视频</string>
+    <string name="alist_badge_dir">目录</string>
+    <string name="alist_badge_video">视频</string>
+    <string name="alist_dir_arrow">›</string>
 
     <string name="unknown_collection">未分类</string>
     <string name="episode_label">第 %1$d 集</string>
@@ -95,6 +108,10 @@
     <string name="notif_rest">已到休息时间</string>
 
     <string name="player_error">无法播放该视频：%1$s</string>
+    <string name="player_connecting">正在连接 Alist…</string>
+    <string name="parent_alist_idle">Alist：未配置（在网页端填地址和账号）</string>
+    <string name="parent_alist_off">Alist：已配置但未启用</string>
+    <string name="parent_alist_ready">Alist：%1$s · 首页「Alist 网盘」里浏览播放（不同步媒体库）</string>
 
     <string name="player_osd_play">播放</string>
     <string name="player_osd_pause">暂停</string>

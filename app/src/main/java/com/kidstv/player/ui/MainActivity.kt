@@ -83,6 +83,10 @@ class MainActivity : AppCompatActivity() {
             scannedOnce = false
             ServiceLocator.scanner.scanAsync()
         }
+        // 不等着整库同步，直接进网盘挑一集看
+        binding.btnAlist.setOnClickListener {
+            startActivity(Intent(this, AlistBrowserActivity::class.java))
+        }
 
         ensurePermission()
         observeCollections()
@@ -174,7 +178,9 @@ class MainActivity : AppCompatActivity() {
                         focusFirstCard()
                         return true
                     }
-                    if (binding.btnRefresh.hasFocus() || binding.btnParent.hasFocus()) {
+                    if (binding.btnRefresh.hasFocus() || binding.btnAlist.hasFocus() ||
+                        binding.btnParent.hasFocus()
+                    ) {
                         focusFirstCard()
                         return true
                     }

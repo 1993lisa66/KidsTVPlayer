@@ -25,6 +25,11 @@ class KidsTvApp : Application() {
             runCatching { ServiceLocator.settings.rolloverIfNeeded() }
         }
 
+        // Alist 改成「浏览点播」后不再进媒体库，清掉旧版本同步进来的远端条目
+        ServiceLocator.appScope.launch(Dispatchers.IO) {
+            runCatching { ServiceLocator.repository.purgeRemoteMedia() }
+        }
+
         // 局域网设置页随进程启动，家长不用先打开电视上的应用也能改配置。
         // 放 IO 线程里读开关，避免 DataStore 首次加载拖慢冷启动。
         ServiceLocator.appScope.launch(Dispatchers.IO) {

@@ -166,6 +166,36 @@
   </div>
 
   <div class="card">
+    <h2>Alist 网盘 <span class="tag" id="alistTag">未配置</span></h2>
+    <div class="muted">只填连接信息；电视首页「Alist 网盘」里浏览目录、选片播放，不同步进媒体库。</div>
+    <label>服务地址</label>
+    <input type="text" id="alistBase" placeholder="http://192.168.5.18:5244" autocomplete="off">
+    <div class="row">
+      <div>
+        <label>用户名</label>
+        <input type="text" id="alistUser" placeholder="admin" autocomplete="off">
+      </div>
+      <div>
+        <label>密码</label>
+        <input type="password" id="alistPass" placeholder="留空不修改" autocomplete="new-password">
+      </div>
+    </div>
+    <label>电视端浏览的起始目录（点「浏览目录」可直接选中）</label>
+    <input type="text" id="alistRoot" placeholder="/">
+    <div class="muted" id="alistHint" style="margin-top:8px"></div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+      <input type="checkbox" id="alistEnabled" style="width:auto">
+      <span>启用 Alist 网盘</span>
+    </label>
+    <div class="grid-btns">
+      <button onclick="saveAlist()">保存配置</button>
+      <button onclick="testAlist()">测试连接</button>
+      <button class="ghost" onclick="browseAlist('')">浏览目录</button>
+    </div>
+    <div id="alistList" style="max-height:280px;overflow:auto;margin-top:10px"></div>
+  </div>
+
+  <div class="card">
     <h2>分类 <span class="tag">刮削完成后自动打标，可手动改</span></h2>
     <div style="max-height:420px;overflow:auto;margin-top:6px">
       <table>
@@ -321,7 +351,98 @@ function render(d) {
       ? '检测到：' + d.mounts.join('  ')
       : '未检测到额外挂载点';
   }
+  renderAlist(d);
   renderCategories(d);
+}
+
+/** Alist 卡片：状态 + 表单回填（打字时不覆盖） */
+function renderAlist(d) {
+  const a = d.alist || {};
+  $('alistTag').textContent = a.usable ? '已启用' : (a.baseUrl ? '未启用' : '未配置');
+  $('alistHint').textContent = a.hasPassword
+    ? '密码已保存在电视本地，密码框留空表示沿用'
+    : '还没保存密码';
+
+  if (!isEditing()) {
+    $('alistBase').value = a.baseUrl || '';
+    $('alistUser').value = a.username || '';
+    $('alistRoot').value = a.rootPath || '/';
+    $('alistEnabled').checked = !!a.enabled;
+  }
+
+}
+
+async function saveAlist() {
+  const r = await api('/api/alist', {
+    baseUrl: $('alistBase').value.trim(),
+    username: $('alistUser').value.trim(),
+    password: $('alistPass').value,
+    rootPath: $('alistRoot').value.trim() || '/',
+    enabled: $('alistEnabled').checked ? 'true' : 'false'
+  });
+  toast(r.ok ? 'Alist 配置已保存' : (r.error || '保存失败'), !r.ok);
+  if (r.ok) $('alistPass').value = '';
+  refresh();
+}
+
+async function testAlist() {
+  toast('正在连接 Alist…');
+  const r = await api('/api/alist/test', {
+    baseUrl: $('alistBase').value.trim(),
+    username: $('alistUser').value.trim(),
+    password: $('alistPass').value,
+    rootPath: $('alistRoot').value.trim() || '/'
+  });
+  toast(r.ok ? r.message : (r.error || '连接失败'), !r.ok);
+}
+
+/** 目录浏览：点文件夹会把「起始目录」填成该路径，省得手打 */
+async function browseAlist(path) {
+  const box = $('alistList');
+  box.innerHTML = '<div class="muted">读取中…</div>';
+  let r;
+  try {
+    r = await api('/api/alist/browse?path=' + encodeURIComponent(path || ''));
+  } catch (e) {
+    box.innerHTML = '';
+    return;
+  }
+  if (!r.ok) {
+    box.innerHTML = '<div class="muted">' + (r.error || '列目录失败') + '</div>';
+    toast(r.error || '列目录失败', true);
+    return;
+  }
+  box.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'muted';
+  head.style.marginBottom = '6px';
+  head.textContent = '当前目录：' + r.path;
+  box.appendChild(head);
+
+  const entries = r.entries || [];
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = '（空目录）';
+    box.appendChild(empty);
+    return;
+  }
+
+  entries.forEach(e => {
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:6px 2px;border-bottom:1px solid #1c1c20;font-size:13px;'
+      + (e.dir ? 'cursor:pointer' : 'opacity:.75');
+    const icon = e.dir ? '📁' : (e.video ? '🎬' : '·');
+    const size = e.dir ? '' : '  ' + (e.size / 1048576).toFixed(1) + 'MB';
+    row.textContent = icon + ' ' + e.name + size;
+    if (e.dir) {
+      row.onclick = () => {
+        $('alistRoot').value = e.path;
+        browseAlist(e.path);
+      };
+    }
+    box.appendChild(row);
+  });
 }
 
 let catRendered = '';

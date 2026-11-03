@@ -54,6 +54,15 @@ class MediaRepository(
     suspend fun refreshOnlineState(seenIds: List<Long>) = mediaDao.refreshOnlineState(seenIds)
 
     /**
+     * 清掉旧版本 Alist 同步留下的条目。
+     * Alist 现在只在「Alist 网盘」里浏览点播，不再进媒体库，升级后跑一次即可。
+     */
+    suspend fun purgeRemoteMedia() {
+        mediaDao.deleteRemoteMedia()
+        collectionDao.deleteEmpty()
+    }
+
+    /**
      * 扫描结果入库：新文件插入，老文件只更新文件自身字段（合集归属 / 标题 / 季集 / 大小 / 时间）。
      * 封面、播放进度、刮削标记一律由刮削流程独占写入，扫描不碰——否则重扫会把刚做好的封面抹掉。
      * 返回新增条数。

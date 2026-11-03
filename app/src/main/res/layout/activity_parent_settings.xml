@@ -162,6 +162,15 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/alist_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/parent_alist_idle"
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
             android:id="@+id/status_text"
             style="@style/TextDim"
             android:layout_width="match_parent"

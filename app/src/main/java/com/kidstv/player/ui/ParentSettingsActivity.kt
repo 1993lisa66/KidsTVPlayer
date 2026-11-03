@@ -140,6 +140,7 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.btnReset.setOnClickListener { resetToday() }
 
             refreshUsage()
+            renderAlistStatus()
             binding.rowSession.requestFocus()
         }
 
@@ -300,6 +301,18 @@ class ParentSettingsActivity : AppCompatActivity() {
     private fun scrape() {
         ServiceLocator.scraper.scrapeAsync()
         binding.statusText.text = "开始生成封面…"
+    }
+
+    /** Alist 只做首页浏览点播，这里仅显示配置状态，地址/账号在网页端改 */
+    private fun renderAlistStatus() {
+        lifecycleScope.launch {
+            val alist = ServiceLocator.settings.alist()
+            binding.alistStatus.text = when {
+                alist.baseUrl.isBlank() -> getString(R.string.parent_alist_idle)
+                !alist.enabled -> getString(R.string.parent_alist_off)
+                else -> getString(R.string.parent_alist_ready, alist.baseUrl)
+            }
+        }
     }
 
     private fun toast(message: String) {

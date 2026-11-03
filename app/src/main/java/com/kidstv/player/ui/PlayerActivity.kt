@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -14,7 +15,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.MediaItemEntity
@@ -39,9 +44,22 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
     private var item: MediaItemEntity? = null
+
+    /**
+     * Alist 网盘浏览点播的远端路径。
+     *
+     * 这条入口刻意不写库：Alist 内容只从「Alist 网盘」里挑着看，不同步进海报墙，
+     * 所以没有 mediaId。观看计时 / 熄屏遮罩照常（它们挂在 WatchController 上），
+     * 只有进度记忆是本会话内的，强退后不保留。
+     */
+    private var directPath: String? = null
+
     private var savedPosition = 0L
     private var progressJob: Job? = null
     private var wasResting = false
+
+    /** 远端直链重试只做一次，避免 403 死循环反复 prepare */
+    private var remoteRetried = false
 
     /** 播放速度档位：慢放 + 常速 + 加速 */
     private var speedIndex = DEFAULT_SPEED_INDEX
@@ -59,7 +77,9 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
-        if (mediaId == 0L) {
+        // Alist 浏览点播：没有 mediaId，直接给远端路径
+        val remotePath = intent.getStringExtra(EXTRA_REMOTE_PATH)?.takeIf { it.isNotBlank() }
+        if (mediaId == 0L && remotePath == null) {
             finish()
             return
         }
@@ -70,13 +90,14 @@ class PlayerActivity : AppCompatActivity() {
             val config = settings.config()
             WatchController.applyConfig(config, counters)
 
-            val media = ServiceLocator.repository.media(mediaId)
-            if (media == null) {
+            val media = if (mediaId != 0L) ServiceLocator.repository.media(mediaId) else null
+            if (mediaId != 0L && media == null) {
                 finish()
                 return@launch
             }
             item = media
-            savedPosition = media.positionMs
+            directPath = remotePath
+            savedPosition = media?.positionMs ?: 0L
 
             // 已处于休息状态时不再起播，直接回到遮罩
             val activeRest = WatchController.state.value.restReason
@@ -105,17 +126,72 @@ class PlayerActivity : AppCompatActivity() {
         WatchController.setPlaying(true)
     }
 
+    /**
+     * 起播。本地文件直接给 File；Alist 网盘点播必须先换带签名的直链，
+     * 那是网络往返，不能放在主线程，所以远端分支走协程。
+     */
     private fun playFrom(positionMs: Long) {
+        remoteRetried = false
+        releasePlayer()
+        binding.error.isVisible = false
+
+        if (directPath != null) {
+            lifecycleScope.launch { playRemote(positionMs) }
+            return
+        }
+
         val media = item ?: return
         val file = File(media.filePath)
         if (!file.exists()) {
             showError("文件不存在，请检查 U 盘是否插好")
             return
         }
+        startPlayer(Uri.fromFile(file), positionMs)
+    }
 
+    /**
+     * 远端起播。
+     *
+     * 直链带 sign 且会过期，**每次起播都要现取**，不能缓存。
+     * [relogin] 为 true 时强制重新登录，用于播放中途 403（Alist 重启 / token 失效）。
+     */
+    private suspend fun playRemote(positionMs: Long, relogin: Boolean = false) {
+        val path = directPath ?: return
+        binding.error.isVisible = false
+        showOsd(getString(R.string.player_connecting), Formats.clock(positionMs), 15_000)
+
+        val url = runCatching {
+            val client = ServiceLocator.alistClient()
+            if (relogin) client.relogin()
+            client.rawUrl(path)
+        }.getOrElse { error ->
+            Log.e(TAG, "取直链失败「$path」：${error.message}", error)
+            osdHandler.removeCallbacks(hideOsd)
+            binding.osd.isVisible = false
+            showError(error.message ?: "Alist 连接失败")
+            return
+        }
+
+        Log.i(TAG, "远端起播「$path」url=${url.take(140)}")
+        startPlayer(Uri.parse(url), positionMs)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun startPlayer(uri: Uri, positionMs: Long) {
         releasePlayer()
 
-        val exo = ExoPlayer.Builder(this).build()
+        // 一套 DataSource 同时服务 file:// 和 http(s)://：
+        // DefaultDataSource 按 scheme 分发，底层 http 工厂统一带 UA —— 部分网盘（阿里云盘等）
+        // 会校验 UA，不带直接 403；setAllowCrossProtocolRedirects 用于 http → https 的 CDN 跳转。
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(USER_AGENT)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setAllowCrossProtocolRedirects(true)
+
+        val exo = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .build()
         player = exo
         binding.playerView.player = exo
         binding.error.isVisible = false
@@ -129,10 +205,14 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 when (playbackState) {
                     Player.STATE_READY -> {
+                        osdHandler.removeCallbacks(hideOsd)
+                        binding.osd.isVisible = false
                         val duration = exo.duration
-                        if (duration > 0) {
+                        // 直连点播没有库记录，时长无处可写，也没必要写
+                        val mediaId = item?.id
+                        if (duration > 0 && mediaId != null) {
                             ServiceLocator.appScope.launch(Dispatchers.IO) {
-                                ServiceLocator.repository.saveDuration(media.id, duration)
+                                ServiceLocator.repository.saveDuration(mediaId, duration)
                             }
                         }
                     }
@@ -158,13 +238,28 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "播放错误 code=${error.errorCodeName} ${error.message}", error)
+
+                // 直链过期（Alist 重启 / token 失效）在长视频上很常见，
+                // 表现为播放到一半 403。这里自动重登、重取直链并续播一次。
+                val retryable = directPath != null && !remoteRetried &&
+                    (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE)
+                if (retryable) {
+                    remoteRetried = true
+                    val resume = exo.currentPosition.takeIf { it > 0L } ?: savedPosition
+                    savePosition()
+                    Log.w(TAG, "直链可能已过期，重新取址续播 from=${resume}ms")
+                    lifecycleScope.launch { playRemote(resume, relogin = true) }
+                    return
+                }
+                osdHandler.removeCallbacks(hideOsd)
+                binding.osd.isVisible = false
                 showError(error.message ?: "播放失败，可能是格式不受支持")
             }
         })
 
-        Log.i(TAG, "起播 ${file.absolutePath} from=${positionMs}ms size=${file.length()}")
-
-        exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), positionMs.coerceAtLeast(0L))
+        Log.i(TAG, "起播 uri=$uri from=${positionMs}ms")
+        exo.setMediaItem(MediaItem.fromUri(uri), positionMs.coerceAtLeast(0L))
         exo.prepare()
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = true
@@ -204,11 +299,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun savePosition() {
-        val media = item ?: return
         val position = player?.currentPosition ?: savedPosition
         savedPosition = position
+        // 直连点播只记住本次会话的位置（答完题续播要用），不落库
+        val mediaId = item?.id ?: return
         ServiceLocator.appScope.launch(Dispatchers.IO) {
-            ServiceLocator.repository.saveProgress(media.id, position)
+            ServiceLocator.repository.saveProgress(mediaId, position)
         }
     }
 
@@ -398,8 +494,18 @@ class PlayerActivity : AppCompatActivity() {
         const val TAG = "KidsTV"
         const val EXTRA_MEDIA_ID = "extra_media_id"
 
+        /** Alist 网盘浏览点播：值是在 Alist 内的绝对路径，不经过媒体库 */
+        const val EXTRA_REMOTE_PATH = "extra_remote_path"
+
         /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
         private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         private const val DEFAULT_SPEED_INDEX = 2
+
+        /**
+         * 固定 UA。部分网盘（阿里云盘 / 夸克等）通过 302 跳到上游后会校验 UA，
+         * 用播放器默认的 "ExoPlayerLib/x.x" 会被拒。
+         */
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 (KHTML, like Gecko) KidsTV/1.4"
     }
 }
