@@ -62,12 +62,11 @@ class UsbScanner(
         _state.value = ScanState.Scanning(0)
         skipped = 0
 
-        // 先全部标记离线；本次扫到的文件会在入库时自动置回在线
-        repository.markAllOffline()
-
         val roots = StorageLocator.resolveScanRoots(settings.roots())
         if (roots.isEmpty()) {
+            // 没插盘 / 挂载点消失：这时才需要把整库置离线，首页才会正确显示"没有 U 盘"
             Log.w(TAG, "扫描中止：未找到可用的存储挂载点")
+            repository.markAllOffline()
             _state.value = ScanState.NoStorage
             return ScanResult(0, 0)
         }
@@ -76,6 +75,12 @@ class UsbScanner(
         var found = 0
         var added = 0
         val pending = ArrayList<MediaItemEntity>(BATCH_SIZE)
+
+        // 本次扫到的 id，扫描结束后用它统一刷新离线标记。
+        // 不在扫描开始时 markAllOffline：首页只显示 offline = 0 的合集，
+        // 那样会让整个媒体库在每次扫盘时瞬间消失几秒。
+        val seenIds = HashSet<Long>()
+
         // 同一目录下的文件共享合集，缓存掉重复的 ensureCollection 查询
         val collectionCache = HashMap<String, Long>()
 
@@ -96,7 +101,7 @@ class UsbScanner(
                         FilenameParser.collectionTitleFromDir(dirPath, parsed.title)
                     ).also { collectionCache[dirPath] = it }
 
-                    pending.add(toEntity(file, parsed, collectionId, existing))
+                    pending.add(toEntity(file, parsed, collectionId, existing).also { seenIds.add(it.id) })
                     found++
                 }
                 if (pending.size >= BATCH_SIZE) {
@@ -107,6 +112,7 @@ class UsbScanner(
         }
         flush()
 
+        repository.refreshOnlineState(seenIds.toList())
         repository.cleanupEmptyCollections()
         _state.value = ScanState.Done(found, added, skipped)
         Log.i(

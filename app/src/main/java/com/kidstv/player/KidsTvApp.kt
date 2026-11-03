@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -22,6 +23,16 @@ class KidsTvApp : Application() {
         // 启动时修正跨天计数（若上次运行是昨天，今日累计清零）
         ServiceLocator.appScope.launch(Dispatchers.IO) {
             runCatching { ServiceLocator.settings.rolloverIfNeeded() }
+        }
+
+        // 局域网设置页随进程启动，家长不用先打开电视上的应用也能改配置。
+        // 放 IO 线程里读开关，避免 DataStore 首次加载拖慢冷启动。
+        ServiceLocator.appScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (ServiceLocator.settings.lanEnabled()) {
+                    LanServer.start(this@KidsTvApp, ServiceLocator.settings, ServiceLocator.repository)
+                }
+            }
         }
     }
 

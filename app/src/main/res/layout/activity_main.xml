@@ -10,45 +10,69 @@
         android:layout_height="match_parent"
         android:clipToPadding="false"
         android:paddingStart="40dp"
-        android:paddingTop="112dp"
+        android:paddingTop="136dp"
         android:paddingEnd="40dp"
         android:paddingBottom="80dp" />
 
     <LinearLayout
+        android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:background="@color/bg_root"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="40dp"
-        android:paddingTop="24dp"
-        android:paddingEnd="40dp"
-        android:paddingBottom="12dp">
+        android:orientation="vertical">
 
-        <TextView
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/app_name"
-            android:textColor="@color/text_primary"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="40dp"
+            android:paddingTop="20dp"
+            android:paddingEnd="40dp"
+            android:paddingBottom="6dp">
 
-        <Button
-            android:id="@+id/btn_refresh"
-            style="@style/WidgetButtonFocus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/main_refresh" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/app_name"
+                android:textColor="@color/text_primary"
+                android:textSize="24sp"
+                android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btn_parent"
-            style="@style/WidgetButtonFocus"
-            android:layout_width="wrap_content"
+            <Button
+                android:id="@+id/btn_refresh"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/main_refresh" />
+
+            <Button
+                android:id="@+id/btn_parent"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:text="@string/main_parent" />
+        </LinearLayout>
+
+        <!-- 分类筛选：内容由 MainActivity 按现有分类动态生成 -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:text="@string/main_parent" />
+            android:paddingStart="40dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="40dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/category_bar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
     </LinearLayout>
 
     <TextView
@@ -69,8 +93,13 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="40dp"
-        android:layout_marginBottom="28dp"
-        android:textColor="@color/text_dim"
+        android:layout_marginBottom="24dp"
+        android:background="@drawable/bg_status"
+        android:paddingStart="14dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="7dp"
+        android:textColor="@color/text_primary"
         android:textSize="14sp" />
 
     <TextView
@@ -78,8 +107,13 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="40dp"
-        android:layout_marginBottom="28dp"
+        android:layout_marginBottom="24dp"
+        android:background="@drawable/bg_status"
+        android:paddingStart="14dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="7dp"
         android:text="@string/hint_main"
-        android:textColor="@color/text_dim"
+        android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 </FrameLayout>

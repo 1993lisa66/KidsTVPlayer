@@ -31,6 +31,31 @@ class CollectionAdapter(
         holder.bind(getItem(position))
     }
 
+    /**
+     * 首屏取焦点的兜底通道。
+     *
+     * DiffUtil 是异步的，MainActivity 在数据回来那一刻 post 出去找 position 0 的 ViewHolder
+     * 经常还拿不到（列表还没 attach），重试几次就放弃了，随后系统默认寻焦会随手挑一张卡，
+     * 并把列表滚过去。这里在 position 0 真正 attach 的瞬间接管一次，超时（3 秒）作废，
+     * 避免后续用户自己移动焦点时又被抢回去。
+     */
+    private var focusFirstUntil = 0L
+
+    fun requestFocusOnFirstItem(timeoutMs: Long = 3000L) {
+        focusFirstUntil = System.currentTimeMillis() + timeoutMs
+    }
+
+    override fun onViewAttachedToWindow(holder: VH) {
+        super.onViewAttachedToWindow(holder)
+        if (System.currentTimeMillis() > focusFirstUntil) return
+        if (holder.bindingAdapterPosition != 0) return
+        focusFirstUntil = 0L
+        holder.itemView.post {
+            val current = holder.bindingAdapterPosition
+            if (current == 0 && !holder.itemView.hasFocus()) holder.itemView.requestFocus()
+        }
+    }
+
     class VH(
         private val binding: ItemCollectionBinding,
         private val onClick: (CollectionWithCount) -> Unit
@@ -48,7 +73,7 @@ class CollectionAdapter(
                 Glide.with(binding.poster)
                     .load(File(posterPath))
                     .centerCrop()
-                    .override(376, 564)
+                    .override(376, 212)
                     .placeholder(R.drawable.bg_poster)
                     .error(R.drawable.bg_poster)
                     .into(binding.poster)

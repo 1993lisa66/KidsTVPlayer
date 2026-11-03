@@ -5,6 +5,7 @@ import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.MediaDao
 import com.kidstv.player.data.db.MediaItemEntity
+import com.kidstv.player.scrape.CategoryClassifier
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -49,6 +50,9 @@ class MediaRepository(
 
     suspend fun markAllOffline() = mediaDao.markAllOffline()
 
+    /** 扫描结束后统一刷新：本次扫到的置在线，其余（拔盘/删掉的）置离线 */
+    suspend fun refreshOnlineState(seenIds: List<Long>) = mediaDao.refreshOnlineState(seenIds)
+
     /**
      * 扫描结果入库：新文件插入，老文件只更新文件自身字段（合集归属 / 标题 / 季集 / 大小 / 时间）。
      * 封面、播放进度、刮削标记一律由刮削流程独占写入，扫描不碰——否则重扫会把刚做好的封面抹掉。
@@ -83,6 +87,37 @@ class MediaRepository(
 
     suspend fun updateCollectionPoster(id: Long, posterPath: String?) =
         collectionDao.updatePoster(id, posterPath)
+
+    suspend fun allCollections(): List<CollectionEntity> = collectionDao.all()
+
+    /** 带条目数的合集列表，网页端分类表用 */
+    suspend fun collectionsWithCount(): List<CollectionWithCount> = collectionDao.allWithCount()
+
+    suspend fun setCategory(id: Long, category: String?) =
+        collectionDao.updateCategory(id, category)
+
+    /**
+     * 给合集打分类标签。只填还没分类的，家长手工选过的不会被覆盖。
+     * @param force true 时清空重算（网页端的"重新分类"）
+     * @return 本次改动条数
+     */
+    suspend fun classifyCollections(force: Boolean = false): Int {
+        if (force) collectionDao.clearCategories()
+        var changed = 0
+        collectionDao.all().forEach { collection ->
+            if (!force && !collection.category.isNullOrBlank()) return@forEach
+            // 取十几条样本就够判断，全量读进来在 63 集的合集上没必要
+            val samples = mediaDao.byCollection(collection.id).take(12).map { it.title }
+            val category = CategoryClassifier.classify(
+                title = collection.title,
+                samples = samples,
+                overview = collection.overview
+            )
+            collectionDao.updateCategory(collection.id, category)
+            changed++
+        }
+        return changed
+    }
 
     suspend fun fillCollectionOverview(id: Long, overview: String?) =
         collectionDao.fillOverview(id, overview)

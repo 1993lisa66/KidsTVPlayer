@@ -12,7 +12,7 @@
     <ImageView
         android:id="@+id/poster"
         android:layout_width="188dp"
-        android:layout_height="282dp"
+        android:layout_height="106dp"
         android:background="@drawable/bg_poster"
         android:contentDescription="@null"
         android:scaleType="centerCrop" />

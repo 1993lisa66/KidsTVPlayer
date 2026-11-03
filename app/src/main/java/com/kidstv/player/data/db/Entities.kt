@@ -19,7 +19,12 @@ data class CollectionEntity(
     val overview: String? = null,
     /** 同目录归组依据；电影系列可为空 */
     val dirPath: String? = null,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    /**
+     * 分类标签。为空表示还没分类（刮削结束后自动打标）；
+     * 家长在网页端手工选过之后就不再被自动覆盖。
+     */
+    val category: String? = null
 )
 
 /**

@@ -70,6 +70,8 @@ class ScrapeEngine(
 
         val items = repository.needScrape()
         if (items.isEmpty()) {
+            // 没有待刮的也要补分类：新扫描进来的合集可能一条都不用刮
+            classifyQuietly()
             _progress.value = ScrapeProgress()
             return 0
         }
@@ -93,6 +95,7 @@ class ScrapeEngine(
 
         _progress.value = ScrapeProgress(false, done, total, "", state.lastSource)
         Log.i(TAG, "刮削完成 $done 条，其中拿到封面 ${state.produced} 条，失败 ${done - state.produced} 条")
+        classifyQuietly()
         return done
     }
 
@@ -239,6 +242,13 @@ class ScrapeEngine(
             }
         }
         return poster != null
+    }
+
+    /** 分类失败不该让整轮刮削失败，所以吞掉异常只记日志 */
+    private suspend fun classifyQuietly() {
+        runCatching { repository.classifyCollections() }
+            .onSuccess { if (it > 0) Log.i(TAG, "自动分类完成：$it 个合集") }
+            .onFailure { Log.w(TAG, "自动分类失败：${it.message}") }
     }
 
     private fun downloadCollectionPoster(collectionKey: Long, match: TmdbMatch, tmdb: TmdbClient): File? {

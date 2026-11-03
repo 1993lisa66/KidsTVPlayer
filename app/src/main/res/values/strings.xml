@@ -38,7 +38,6 @@
     <string name="episode_menu_rescrape">重新刮削本合集</string>
 
     <string name="rest_title">休息时间</string>
-    <string name="rest_locked">今天看完了，明天再来</string>
     <string name="math_hint">用遥控器数字键输入答案，按 OK 确认</string>
     <string name="math_wrong">再想想，答错要等一下哦</string>
     <string name="math_cooldown">请等待 %1$d 秒</string>
@@ -105,4 +104,9 @@
     <string name="player_osd_slow">慢放 %1$s</string>
     <string name="player_osd_normal_speed">恢复正常速度</string>
     <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停</string>
+    <string name="parent_web_hint">用手机或电脑连同一个 Wi-Fi，浏览器打开：</string>
+    <string name="parent_web_code">访问码：%1$s</string>
+    <string name="parent_web_scope">网页端可设置 TMDB Key、精确分钟数、答错冷却、媒体目录、家长 PIN，以及给合集手动分类。</string>
+    <string name="parent_tv_hint">下面这些可以用遥控器左右键直接调：</string>
+    <string name="parent_web_only_items">需要打字才能填的项都放在网页端；电视上没有数字键和软键盘，不在这里硬塞输入框。</string>
 </resources>

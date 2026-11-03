@@ -1,0 +1,517 @@
+package com.kidstv.player.web
+
+import android.content.Context
+import android.util.Log
+import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.MediaRepository
+import com.kidstv.player.data.SettingsStore
+import com.kidstv.player.data.WatchConfig
+import com.kidstv.player.scan.ScanState
+import com.kidstv.player.scan.StorageLocator
+import com.kidstv.player.scrape.CategoryClassifier
+import com.kidstv.player.scrape.TmdbClient
+import com.kidstv.player.watch.WatchController
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+/**
+ * 局域网设置页。
+ *
+ * 电视遥控器只能做"选择题"——没有数字键、没有软键盘，TMDB Key、精确分钟数、
+ * 媒体路径这类输入在电视上根本没法填。所以把这些全部搬到手机/电脑浏览器：
+ * 电视端只负责显示地址和访问码。
+ *
+ * 不引第三方 Web 框架：只服务一个静态页 + 十来个 JSON 接口，
+ * 直接 ServerSocket 实现，省掉一个依赖，1.5GB 机型上也少一份运行时开销。
+ */
+class LanServer(
+    private val context: Context,
+    private val settings: SettingsStore,
+    private val repository: MediaRepository
+) {
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var running = false
+
+    private val workers = Executors.newFixedThreadPool(WORKER_COUNT) { runnable ->
+        Thread(runnable, "lan-config").apply { isDaemon = true }
+    }
+
+    /** 实际监听端口，绑定失败会顺延 */
+    var port: Int = 0
+        private set
+
+    fun start() {
+        if (running) return
+        running = true
+        thread(name = "lan-accept", isDaemon = true) {
+            val socket = bind()
+            if (socket == null) {
+                running = false
+                return@thread
+            }
+            serverSocket = socket
+            port = socket.localPort
+            // 电视上的 8899 被系统服务常驻占用，默认从 8900 起，避免每次换端口
+            val code = runBlocking { settings.lanCode() }
+            Log.i(TAG, "局域网设置已启动：http://${localIp()}:$port 访问码 $code")
+            while (running) {
+                val client = try {
+                    socket.accept()
+                } catch (t: Throwable) {
+                    if (running) Log.w(TAG, "accept 失败：${t.message}")
+                    break
+                }
+                workers.execute { handleSafely(client) }
+            }
+        }
+    }
+
+    fun stop() {
+        running = false
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+    }
+
+    private fun bind(): ServerSocket? {
+        for (candidate in PORT_RANGE) {
+            try {
+                return ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(candidate))
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "端口 $candidate 绑定失败：${t.message}")
+            }
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------
+    // 请求处理
+    // ------------------------------------------------------------------
+
+    private fun handleSafely(client: Socket) {
+        try {
+            client.soTimeout = SOCKET_TIMEOUT_MS
+            client.use { socket ->
+                val request = readRequest(socket.getInputStream())
+                if (request == null) {
+                    respond(socket, 400, "text/plain; charset=utf-8", "bad request")
+                    return
+                }
+                route(socket, request)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "请求处理失败：${t.message}")
+        }
+    }
+
+    private fun route(socket: Socket, request: Request) {
+        val path = request.path
+
+        if (path == "/" || path == "/index.html") {
+            respond(socket, 200, "text/html; charset=utf-8", loadConsole())
+            return
+        }
+        if (path == "/favicon.ico") {
+            respond(socket, 204, "text/plain", "")
+            return
+        }
+        if (!path.startsWith("/api/")) {
+            respond(socket, 404, "text/plain; charset=utf-8", "not found")
+            return
+        }
+
+        // 访问码鉴权：局域网上任何设备都能扫到这台电视，不能让小孩随手改设置
+        val expected = runBlocking { settings.lanCode() }
+        val supplied = request.headers["x-code"] ?: request.query["code"]
+        if (supplied != expected) {
+            respondJson(socket, 401, JSONObject().put("error", "code"))
+            return
+        }
+
+        when (path) {
+            "/api/state" -> respondJson(socket, 200, buildState())
+            "/api/config" -> respondJson(socket, 200, saveConfig(request.form))
+            "/api/tmdb" -> respondJson(socket, 200, saveTmdb(request.form))
+            "/api/pin" -> respondJson(socket, 200, savePin(request.form))
+            "/api/roots" -> respondJson(socket, 200, saveRoots(request.form))
+            "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
+            "/api/action" -> respondJson(socket, 200, runAction(request.form))
+            else -> respondJson(socket, 404, JSONObject().put("error", "unknown api"))
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 接口实现
+    // ------------------------------------------------------------------
+
+    private fun buildState(): JSONObject = runBlocking {
+        val config = settings.config()
+        val counters = settings.counters()
+        val scan = ServiceLocator.scanner.state.value
+        val scrape = ServiceLocator.scraper.progress.value
+        val tmdb = settings.tmdb()
+
+        val scanJson = JSONObject()
+            .put("state", scanName(scan))
+            .put("found", (scan as? ScanState.Done)?.found ?: 0)
+            .put("added", (scan as? ScanState.Done)?.added ?: 0)
+            .put("skipped", (scan as? ScanState.Done)?.skipped ?: 0)
+            .put("scanned", (scan as? ScanState.Scanning)?.scanned ?: 0)
+
+        val scrapeJson = JSONObject()
+            .put("running", scrape.running)
+            .put("done", scrape.done)
+            .put("total", scrape.total)
+            .put("current", scrape.current)
+            .put("source", scrape.source)
+
+        val collectionArray = JSONArray()
+        repository.collectionsWithCount().forEach { item ->
+            collectionArray.put(
+                JSONObject()
+                    .put("id", item.collection.id)
+                    .put("title", item.collection.title)
+                    .put("count", item.itemCount)
+                    .put("category", item.collection.category ?: "")
+            )
+        }
+
+        val rootArray = JSONArray()
+        settings.roots().forEach { rootArray.put(it) }
+
+        val mountArray = JSONArray()
+        runCatching { StorageLocator.findMountRoots() }
+            .getOrDefault(emptyList())
+            .forEach { mountArray.put(it.absolutePath) }
+
+        JSONObject()
+            .put("deviceName", android.os.Build.MODEL ?: "Android TV")
+            .put("ip", localIp())
+            .put("port", port)
+            .put(
+                "config",
+                JSONObject()
+                    .put("sessionMinutes", config.sessionMinutes)
+                    .put("dailyMinutes", config.dailyMinutes)
+                    .put("dailyEnabled", config.dailyEnabled)
+                    .put("cooldownSec", config.cooldownSec)
+                    .put("difficulty", config.difficulty)
+                    .put("extraMinutes", config.extraMinutes)
+            )
+            .put(
+                "counters",
+                JSONObject()
+                    .put("dailyMin", counters.dailyTotalSec / 60)
+                    .put("sessionMin", counters.accumulatedSec / 60)
+                    .put("bonusMin", counters.dailyBonusMinutes)
+                    .put("dayKey", counters.dayKey)
+            )
+            .put("scan", scanJson)
+            .put("scrape", scrapeJson)
+            .put("roots", rootArray)
+            .put("mounts", mountArray)
+            .put(
+                "tmdb",
+                JSONObject()
+                    .put("configured", tmdb.enabled)
+                    .put("proxy", tmdb.proxyBase)
+            )
+            .put("categories", JSONArray(CategoryClassifier.ALL))
+            .put("collections", collectionArray)
+    }
+
+    private fun saveConfig(form: Map<String, String>): JSONObject = runBlocking {
+        val old = settings.config()
+        val updated = WatchConfig(
+            sessionMinutes = form.intOr("sessionMinutes", old.sessionMinutes),
+            dailyMinutes = form.intOr("dailyMinutes", old.dailyMinutes),
+            dailyEnabled = form.boolOr("dailyEnabled", old.dailyEnabled),
+            cooldownSec = form.intOr("cooldownSec", old.cooldownSec),
+            difficulty = form.intOr("difficulty", old.difficulty),
+            extraMinutes = form.intOr("extraMinutes", old.extraMinutes)
+        )
+        settings.saveConfig(updated)
+        WatchController.applyConfig(settings.config(), settings.counters())
+        Log.i(TAG, "网页端更新观看配置：$updated")
+        JSONObject().put("ok", true)
+    }
+
+    private fun saveTmdb(form: Map<String, String>): JSONObject = runBlocking {
+        val key = form["key"]?.trim().orEmpty()
+        val proxy = form["proxy"]?.trim().orEmpty()
+        settings.saveTmdb(key, proxy)
+        JSONObject().put("ok", true).put("configured", key.isNotBlank())
+    }
+
+    private fun savePin(form: Map<String, String>): JSONObject = runBlocking {
+        val pin = form["pin"]?.trim().orEmpty()
+        if (pin.length != 4 || pin.toIntOrNull() == null) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "PIN 必须是 4 位数字")
+        }
+        settings.setPin(pin)
+        JSONObject().put("ok", true)
+    }
+
+    private fun saveRoots(form: Map<String, String>): JSONObject = runBlocking {
+        val raw = form["roots"].orEmpty()
+        val list = raw.split('\n', ',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        settings.setRoots(list)
+        Log.i(TAG, "网页端更新媒体目录：$list")
+        JSONObject().put("ok", true).put("count", list.size)
+    }
+
+    private fun saveCategory(form: Map<String, String>): JSONObject = runBlocking {
+        val id = form["id"]?.toLongOrNull()
+            ?: return@runBlocking JSONObject().put("ok", false).put("error", "缺少合集 id")
+        val category = form["category"]?.trim().orEmpty()
+        repository.setCategory(id, category.ifBlank { null })
+        JSONObject().put("ok", true)
+    }
+
+    private fun runAction(form: Map<String, String>): JSONObject = runBlocking {
+        when (form["name"]) {
+            "scan" -> {
+                ServiceLocator.scanner.scanAsync()
+                JSONObject().put("ok", true).put("message", "已开始扫描")
+            }
+
+            "scrape" -> {
+                ServiceLocator.scraper.scrapeAsync(force = false)
+                JSONObject().put("ok", true).put("message", "已开始生成封面")
+            }
+
+            "rescrape" -> {
+                ServiceLocator.scraper.scrapeAsync(force = true)
+                JSONObject().put("ok", true).put("message", "已开始全部重刮")
+            }
+
+            "reclassify" -> {
+                val changed = repository.classifyCollections(force = true)
+                JSONObject().put("ok", true).put("message", "已重新分类 $changed 个合集")
+            }
+
+            "resetToday" -> {
+                val counters = settings.counters()
+                settings.saveCounters(
+                    counters.copy(
+                        accumulatedSec = 0L,
+                        dailyTotalSec = 0L,
+                        dailyBonusMinutes = 0,
+                        dayKey = settings.todayKey()
+                    )
+                )
+                WatchController.applyConfig(settings.config(), settings.counters())
+                WatchController.clearRest()
+                JSONObject().put("ok", true).put("message", "今日计时已重置")
+            }
+
+            "newCode" -> {
+                val code = settings.regenerateLanCode()
+                JSONObject().put("ok", true).put("code", code)
+            }
+
+            "verifyTmdb" -> {
+                val tmdb = settings.tmdb()
+                if (!tmdb.enabled) {
+                    JSONObject().put("ok", false).put("error", "还没保存 API Key")
+                } else {
+                    val ok = TmdbClient(tmdb).verifyKey()
+                    JSONObject().put("ok", ok)
+                        .put("error", if (ok) "" else "Key 或网络不可用")
+                }
+            }
+
+            else -> JSONObject().put("ok", false).put("error", "未知操作")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // HTTP 基础设施
+    // ------------------------------------------------------------------
+
+    private fun loadConsole(): String = runCatching {
+        context.assets.open("web/index.html").bufferedReader().use { it.readText() }
+    }.getOrElse {
+        "<!doctype html><meta charset=utf-8><h1>控制台资源缺失</h1>"
+    }
+
+    private fun scanName(state: ScanState): String = when (state) {
+        is ScanState.Idle -> "idle"
+        is ScanState.Scanning -> "scanning"
+        is ScanState.Done -> "done"
+        is ScanState.NoStorage -> "nostorage"
+        is ScanState.Failed -> "failed"
+    }
+
+    private fun respondJson(socket: Socket, status: Int, body: JSONObject) =
+        respond(socket, status, "application/json; charset=utf-8", body.toString())
+
+    private fun respond(socket: Socket, status: Int, contentType: String, body: String) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val header = buildString {
+            append("HTTP/1.1 $status ${statusText(status)}\r\n")
+            append("Content-Type: $contentType\r\n")
+            append("Content-Length: ${bytes.size}\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n")
+            append("\r\n")
+        }.toByteArray(Charsets.UTF_8)
+        val out = socket.getOutputStream()
+        out.write(header)
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun statusText(status: Int): String = when (status) {
+        200 -> "OK"
+        204 -> "No Content"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        404 -> "Not Found"
+        else -> "OK"
+    }
+
+    private class Request(
+        val method: String,
+        val path: String,
+        val query: Map<String, String>,
+        val headers: Map<String, String>,
+        val form: Map<String, String>
+    )
+
+    private fun readRequest(input: InputStream): Request? {
+        val requestLine = readAsciiLine(input) ?: return null
+        val parts = requestLine.split(' ')
+        if (parts.size < 2) return null
+        val method = parts[0].uppercase()
+        val target = parts[1]
+
+        val headers = LinkedHashMap<String, String>()
+        while (true) {
+            val line = readAsciiLine(input) ?: break
+            if (line.isEmpty()) break
+            val colon = line.indexOf(':')
+            if (colon > 0) {
+                headers[line.substring(0, colon).trim().lowercase()] =
+                    line.substring(colon + 1).trim()
+            }
+        }
+
+        val length = headers["content-length"]?.toIntOrNull() ?: 0
+        val form = if (length in 1..MAX_BODY) {
+            val buffer = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val count = input.read(buffer, read, length - read)
+                if (count <= 0) break
+                read += count
+            }
+            parseForm(String(buffer, 0, read, Charsets.UTF_8))
+        } else {
+            emptyMap()
+        }
+
+        val path = target.substringBefore('?')
+        val query = if (target.contains('?')) parseForm(target.substringAfter('?')) else emptyMap()
+        return Request(method, path, query, headers, form)
+    }
+
+    /** 逐字节读到 CRLF，避免 BufferedReader 把后面的表单内容一起吞掉 */
+    private fun readAsciiLine(input: InputStream): String? {
+        val buffer = ByteArrayOutputStream()
+        while (true) {
+            val current = input.read()
+            if (current == -1) return if (buffer.size() == 0) null else buffer.toString("UTF-8")
+            if (current == '\n'.code) {
+                val bytes = buffer.toByteArray()
+                val size = if (bytes.isNotEmpty() && bytes.last() == '\r'.code.toByte()) {
+                    bytes.size - 1
+                } else {
+                    bytes.size
+                }
+                return String(bytes, 0, size, Charsets.UTF_8)
+            }
+            buffer.write(current)
+            if (buffer.size() > MAX_LINE) return null
+        }
+    }
+
+    private fun parseForm(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        raw.split('&').forEach { pair ->
+            if (pair.isBlank()) return@forEach
+            val key = pair.substringBefore('=')
+            val value = if (pair.contains('=')) pair.substringAfter('=') else ""
+            val decodedKey = runCatching { URLDecoder.decode(key, "UTF-8") }.getOrDefault(key)
+            val decodedValue = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+            result[decodedKey] = decodedValue
+        }
+        return result
+    }
+
+    private fun Map<String, String>.intOr(key: String, fallback: Int): Int =
+        this[key]?.toIntOrNull() ?: fallback
+
+    private fun Map<String, String>.boolOr(key: String, fallback: Boolean): Boolean =
+        when (this[key]?.lowercase()) {
+            "true", "1", "on", "yes" -> true
+            "false", "0", "off", "no" -> false
+            else -> fallback
+        }
+
+    companion object {
+        private const val TAG = "KidsTV"
+        private const val WORKER_COUNT = 3
+        private const val SOCKET_TIMEOUT_MS = 15_000
+        private const val MAX_BODY = 64 * 1024
+        private const val MAX_LINE = 8 * 1024
+        private val PORT_RANGE = 8900..8906
+
+        /** 电视的局域网 IPv4，给家长显示访问地址 */
+        fun localIp(): String = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { it.isSiteLocalAddress }
+                ?.hostAddress
+                ?: "0.0.0.0"
+        }.getOrDefault("0.0.0.0")
+
+        @Volatile
+        private var instance: LanServer? = null
+
+        fun start(context: Context, settings: SettingsStore, repository: MediaRepository) {
+            instance?.stop()
+            instance = LanServer(context.applicationContext, settings, repository).also { it.start() }
+        }
+
+        fun current(): LanServer? = instance
+
+        fun address(): String? {
+            val server = instance ?: return null
+            if (server.port == 0) return null
+            return "http://${localIp()}:${server.port}"
+        }
+    }
+}

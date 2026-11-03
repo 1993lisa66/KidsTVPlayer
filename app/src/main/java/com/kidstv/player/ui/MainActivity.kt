@@ -3,8 +3,13 @@ package com.kidstv.player.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Bundle
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -16,24 +21,41 @@ import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.databinding.ActivityMainBinding
 import com.kidstv.player.scan.ScanState
+import com.kidstv.player.scrape.CategoryClassifier
 import com.kidstv.player.util.GridSpacingItemDecoration
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.launch
 
 /**
- * 海报墙：合集网格 + 扫描状态 + 家长设置入口（长按 MENU）。
+ * 海报墙：分类筛选 + 合集网格 + 扫描状态 + 家长设置入口。
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val adapter = CollectionAdapter { openCollection(it) }
 
+    private var allCollections: List<CollectionWithCount> = emptyList()
     private var collectionCount = 0
     private var scanState: ScanState = ScanState.Idle
     private var scannedOnce = false
     private var initialFocusDone = false
     private var scrapeProgress = com.kidstv.player.scrape.ScrapeProgress()
+
+    /** null = 全部；[UNCATEGORIZED] = 还没打标的 */
+    private var selectedCategory: String? = null
+    private val chips = mutableListOf<TextView>()
+    private var chipSignature = ""
+
+    /** 用户是否已经用遥控器操作过。没有的话，数据一变化就重新把焦点校正到首卡 */
+    private var userNavigated = false
+
+    private val gridFocusObserver = object : RecyclerView.AdapterDataObserver() {
+        override fun onChanged() = restateInitialFocus()
+        override fun onItemRangeChanged(positionStart: Int, itemCount: Int) = restateInitialFocus()
+        override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = restateInitialFocus()
+        override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = restateInitialFocus()
+    }
 
     private val permissionLauncher =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
@@ -47,6 +69,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.grid.layoutManager = GridLayoutManager(this, GRID_SPAN)
         binding.grid.adapter = adapter
+        adapter.registerAdapterDataObserver(gridFocusObserver)
         binding.grid.isFocusable = false
         binding.grid.addItemDecoration(
             GridSpacingItemDecoration(resources.getDimensionPixelSize(R.dimen.card_spacing), GRID_SPAN)
@@ -66,11 +89,39 @@ class MainActivity : AppCompatActivity() {
         observeScanState()
         observeScrapeProgress()
         checkLockOnLaunch()
+
+        // 顶部栏高度随分类数量变化（可能换行），网格留白按实际高度来，避免第一行被压住。
+        // 用 layout 监听而不是 post：post 可能跑在首次布局之前，拿到 height=0。
+        binding.header.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop || binding.grid.paddingTop <= dp(8)) {
+                syncGridTopPadding()
+            }
+        }
+        syncGridTopPadding()
+    }
+
+    private fun syncGridTopPadding() {
+        val headerHeight = binding.header.height
+        if (headerHeight <= 0) return
+        val top = headerHeight + dp(8)
+        if (binding.grid.paddingTop == top) return
+        binding.grid.setPadding(
+            binding.grid.paddingLeft,
+            top,
+            binding.grid.paddingRight,
+            binding.grid.paddingBottom
+        )
     }
 
     override fun onResume() {
         super.onResume()
         scanIfEmpty()
+
+        // 从播放页 / 设置页回到海报墙时，原来那张卡可能已经被回收，窗口里就没人拿焦点了，
+        // 遥控器会短暂"失灵"。这里补一次，保证回到首页就能直接操作。
+        binding.grid.postDelayed({
+            if (window.currentFocus == null) focusFirstCard()
+        }, 150)
 
         // 休息状态中返回海报墙：立刻把遮罩顶回去，避免儿童在列表页停留
         val rest = WatchController.state.value.restReason
@@ -82,37 +133,78 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        adapter.unregisterAdapterDataObserver(gridFocusObserver)
+        super.onDestroy()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU && event.isLongPress) {
             startActivity(Intent(this, ParentSettingsActivity::class.java))
             return true
         }
 
-        // 同 EpisodesActivity：固件的自动寻焦在 RecyclerView 边界上会丢按键，这里显式接管
+        // 同 EpisodesActivity：固件的自动寻焦在 RecyclerView / 横向条边界上会丢按键，这里显式接管
         if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> userNavigated = true
+            }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     val focused = binding.grid.findFocus()
                     if (focused != null) {
                         val position = binding.grid.getChildAdapterPosition(focused)
                         if (position != RecyclerView.NO_POSITION && position < GRID_SPAN) {
-                            binding.btnRefresh.requestFocus()
+                            // 先回到当前选中的分类，找不到就落到第一个
+                            val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
+                            (target ?: binding.btnRefresh).requestFocus()
                             return true
                         }
+                    }
+                    if (chips.any { it.hasFocus() }) {
+                        binding.btnRefresh.requestFocus()
+                        return true
                     }
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (chips.any { it.hasFocus() }) {
+                        focusFirstCard()
+                        return true
+                    }
                     if (binding.btnRefresh.hasFocus() || binding.btnParent.hasFocus()) {
-                        binding.grid.post {
-                            binding.grid.getChildAt(0)?.requestFocus()
-                        }
+                        focusFirstCard()
                         return true
                     }
                 }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * 首屏焦点自愈。
+     *
+     * 冷启动时列表是分批写进库的（扫描一路 insert，刮削一路写封面），每次 Room 重新 emit
+     * 都会 DiffUtil 整表替换，已聚焦的那张卡 View 一旦被回收，系统就把焦点甩给顶栏按钮，
+     * 列表也可能停在错误的滚动位置。在用户真正按键之前，这里每次都把焦点和滚动重新校正
+     * 到第 0 条；一旦用户动过遥控器就彻底放手，绝不跟用户抢焦点。
+     */
+    private fun restateInitialFocus() {
+        if (userNavigated) return
+        val focused = binding.grid.findFocus()
+        if (focused != null && binding.grid.getChildAdapterPosition(focused) == 0) return
+        binding.grid.postDelayed({ if (!userNavigated) focusFirstCard() }, 200)
+    }
+
+    private fun focusFirstCard() {
+        adapter.requestFocusOnFirstItem()
+        binding.grid.post {
+            binding.grid.scrollToPosition(0)
+            binding.grid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+        }
     }
 
     private fun ensurePermission() {
@@ -127,24 +219,116 @@ class MainActivity : AppCompatActivity() {
     private fun observeCollections() {
         lifecycleScope.launch {
             ServiceLocator.repository.observeCollections().collect { list ->
+                allCollections = list
                 collectionCount = list.size
-                adapter.submitList(list)
-                binding.empty.isVisible = list.isEmpty() && scanState !is ScanState.Scanning
-                refreshStatus()
+                rebuildChipsIfNeeded()
+                applyFilter()
 
                 if (list.isNotEmpty() && !initialFocusDone) {
                     initialFocusDone = true
-                    binding.grid.post { binding.grid.getChildAt(0)?.requestFocus() }
+                    focusFirstCard()
                 }
             }
         }
+    }
+
+    /** 分类集合变化时才重建，否则刮削时每次写库都会把焦点抢走 */
+    private fun rebuildChipsIfNeeded() {
+        val present = allCollections
+            .mapNotNull { it.collection.category?.takeIf { c -> c.isNotBlank() } }
+            .toSet()
+        val hasUncategorized = allCollections.any { it.collection.category.isNullOrBlank() }
+        val signature = present.sorted().joinToString(",") + "|" + hasUncategorized
+        if (signature == chipSignature) return
+        chipSignature = signature
+
+        val focusedLabel = chips.firstOrNull { it.hasFocus() }?.text?.toString()
+        binding.categoryBar.removeAllViews()
+        chips.clear()
+
+        val entries = mutableListOf<String?>(null)
+        CategoryClassifier.ALL.filter { it in present }.forEach { entries.add(it) }
+        if (hasUncategorized) entries.add(UNCATEGORIZED)
+
+        entries.forEach { category ->
+            val chip = buildChip(category)
+            binding.categoryBar.addView(chip)
+            chips.add(chip)
+        }
+
+        focusedLabel?.let { label ->
+            chips.firstOrNull { it.text.toString() == label }?.requestFocus()
+        }
+    }
+
+    private fun buildChip(category: String?): TextView {
+        val label = category ?: "全部"
+        val chip = TextView(this).apply {
+            text = label
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(9), dp(20), dp(9))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip)
+            isFocusable = true
+            isClickable = true
+            isSelected = category == selectedCategory
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+        }
+        paintChip(chip)
+        chip.setOnClickListener { selectCategory(category) }
+        chip.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
+            view.animate().scaleX(if (hasFocus) 1.06f else 1f)
+                .scaleY(if (hasFocus) 1.06f else 1f).setDuration(110).start()
+            paintChip(view as TextView)
+        }
+        return chip
+    }
+
+    private fun paintChip(chip: TextView) {
+        val focused = chip.hasFocus()
+        chip.setTextColor(
+            ContextCompat.getColor(
+                this,
+                when {
+                    focused -> R.color.text_primary
+                    chip.isSelected -> R.color.accent
+                    else -> R.color.text_secondary
+                }
+            )
+        )
+        chip.setTypeface(null, if (focused || chip.isSelected) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private fun selectCategory(category: String?) {
+        selectedCategory = category
+        chips.forEach {
+            it.isSelected = it.text.toString() == (category ?: "全部")
+            paintChip(it)
+        }
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val filtered = when (val category = selectedCategory) {
+            null -> allCollections
+            UNCATEGORIZED -> allCollections.filter { it.collection.category.isNullOrBlank() }
+            else -> allCollections.filter { it.collection.category == category }
+        }
+        adapter.submitList(filtered)
+        binding.empty.isVisible =
+            filtered.isEmpty() && scanState !is ScanState.Scanning && allCollections.isNotEmpty()
+        refreshStatus()
     }
 
     private fun observeScanState() {
         lifecycleScope.launch {
             ServiceLocator.scanner.state.collect { state ->
                 scanState = state
-                binding.empty.isVisible = adapter.itemCount == 0 && state !is ScanState.Scanning
+                binding.empty.isVisible =
+                    adapter.itemCount == 0 && state !is ScanState.Scanning && allCollections.isNotEmpty()
                 refreshStatus()
                 if (state is ScanState.Done) {
                     scannedOnce = true
@@ -176,10 +360,9 @@ class MainActivity : AppCompatActivity() {
                 is ScanState.Scanning -> getString(R.string.status_scanning) + " (${state.scanned})"
                 is ScanState.NoStorage -> getString(R.string.status_no_usb)
                 is ScanState.Failed -> "扫描失败：${state.message}"
-                is ScanState.Done -> if (state.skipped > 0) {
-                    "共 $collectionCount 个合集 / ${state.found} 个文件 · 跳过 ${state.skipped} 个无法读取的文件"
-                } else {
-                    "共 $collectionCount 个合集 / ${state.found} 个文件"
+                is ScanState.Done -> buildString {
+                    append("共 $collectionCount 个合集 / ${state.found} 个文件")
+                    if (state.skipped > 0) append(" · 跳过 ${state.skipped} 个无法读取的文件")
                 }
                 ScanState.Idle -> "共 $collectionCount 个合集"
             }
@@ -220,7 +403,10 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     companion object {
         private const val GRID_SPAN = 4
+        private const val UNCATEGORIZED = "未分类"
     }
 }

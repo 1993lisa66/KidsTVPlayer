@@ -118,6 +118,29 @@ class SettingsStore(private val context: Context) {
 
     suspend fun pinChanged(): Boolean = context.dataStore.data.first()[PIN_CHANGED] ?: false
 
+    /**
+     * 局域网设置页的访问码：首次访问时生成 6 位数字并固定下来，
+     * 电视端显示，家长在电脑/手机上输一次即可。孩子知道 PIN 也进不去。
+     */
+    suspend fun lanCode(): String {
+        context.dataStore.data.first()[LAN_CODE]?.let { return it }
+        val code = (100000..999999).random().toString()
+        context.dataStore.edit { it[LAN_CODE] = code }
+        return code
+    }
+
+    suspend fun regenerateLanCode(): String {
+        val code = (100000..999999).random().toString()
+        context.dataStore.edit { it[LAN_CODE] = code }
+        return code
+    }
+
+    suspend fun lanEnabled(): Boolean = context.dataStore.data.first()[LAN_ENABLED] ?: true
+
+    suspend fun setLanEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[LAN_ENABLED] = enabled }
+    }
+
     suspend fun tmdb(): TmdbConfig {
         val p = context.dataStore.data.first()
         return TmdbConfig(
@@ -187,6 +210,8 @@ class SettingsStore(private val context: Context) {
         private val TMDB_KEY = stringPreferencesKey("tmdb_key")
         private val TMDB_PROXY = stringPreferencesKey("tmdb_proxy")
         private val EP_VIEW = intPreferencesKey("episode_view_mode")
+        private val LAN_CODE = stringPreferencesKey("lan_code")
+        private val LAN_ENABLED = booleanPreferencesKey("lan_enabled")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")

@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0D">
+<title>儿童影院 · 家长设置</title>
+<style>
+  :root {
+    --bg: #0B0B0D;
+    --card: #15171A;
+    --line: #262A2F;
+    --text: #F2F4F6;
+    --muted: #9AA0A6;
+    --accent: #4FC3F7;
+    --ok: #55D187;
+    --warn: #F0B429;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 16px 14px 48px;
+    background: var(--bg); color: var(--text);
+    font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 14px 14px 16px; margin-bottom: 12px;
+  }
+  .card h2 {
+    font-size: 15px; margin: 0 0 12px; font-weight: 600;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card h2 .tag {
+    font-size: 11px; font-weight: 400; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 20px; padding: 1px 8px;
+  }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 5px; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    width: 100%; background: #0F1113; color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 12px; font-size: 15px; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 74px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; min-width: 0; }
+  button {
+    background: #1F2933; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 16px; font-size: 14px;
+    font-family: inherit; cursor: pointer; min-height: 42px;
+  }
+  button:active { transform: scale(.985); }
+  button.primary { background: var(--accent); color: #04212E; border-color: transparent; font-weight: 600; }
+  button.warn { color: var(--warn); }
+  button.ghost { background: transparent; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .grid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .stat { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14px; }
+  .stat span:first-child { color: var(--muted); }
+  .stat b { font-weight: 600; }
+  .bar { height: 6px; background: #22262B; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.sel { width: 132px; }
+  td select { padding: 8px; font-size: 13px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
+    background: #22282E; color: var(--text); border: 1px solid var(--line);
+    padding: 10px 18px; border-radius: 99px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: all .22s; z-index: 50; max-width: 88vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err { border-color: #6B2B2B; background: #2A1A1A; }
+  #login {
+    position: fixed; inset: 0; background: rgba(6,7,8,.94);
+    display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 40;
+  }
+  #login .box { width: 100%; max-width: 340px; text-align: center; }
+  #login input { text-align: center; letter-spacing: 8px; font-size: 22px; margin: 14px 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>儿童影院 · 家长设置</h1>
+  <div class="sub" id="deviceLine">正在连接电视…</div>
+
+  <div class="card">
+    <h2>当前状态 <span class="tag" id="dayKey"></span></h2>
+    <div class="stat"><span>媒体库</span><b id="stScan">—</b></div>
+    <div class="stat"><span>封面生成</span><b id="stScrape">—</b></div>
+    <div class="bar"><i id="scrapeBar"></i></div>
+    <div class="stat" style="margin-top:10px"><span>今日已看</span><b id="stDaily">—</b></div>
+    <div class="stat"><span>本轮已看</span><b id="stSession">—</b></div>
+  </div>
+
+  <div class="card">
+    <h2>观看时间</h2>
+    <div class="row">
+      <div>
+        <label>单轮时长（分钟）</label>
+        <input type="number" id="sessionMinutes" min="1" max="240" inputmode="numeric">
+      </div>
+      <div>
+        <label>每日上限（分钟）</label>
+        <input type="number" id="dailyMinutes" min="1" max="480" inputmode="numeric">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>答对奖励（分钟，0=同单轮）</label>
+        <input type="number" id="extraMinutes" min="0" max="120" inputmode="numeric">
+      </div>
+      <div>
+        <label>答错冷却（秒）</label>
+        <input type="number" id="cooldownSec" min="0" max="600" inputmode="numeric">
+      </div>
+    </div>
+    <label>题目难度</label>
+    <select id="difficulty">
+      <option value="1">简单（20 以内加减）</option>
+      <option value="2">中等（加减 + 乘法口诀）</option>
+      <option value="3">困难（两位数乘除）</option>
+    </select>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
+      <input type="checkbox" id="dailyEnabled" style="width:auto">
+      <span>启用每日总时长上限</span>
+    </label>
+    <div class="actions"><button class="primary" onclick="saveConfig()">保存观看时间</button></div>
+  </div>
+
+  <div class="card">
+    <h2>TMDB 刮削 <span class="tag" id="tmdbTag">未配置</span></h2>
+    <label>API Key</label>
+    <input type="text" id="tmdbKey" placeholder="填 TMDB v3 API Key，留空则只用视频截帧做封面" autocomplete="off">
+    <label>代理地址（可选，形如 https://api.themoviedb.org 或者反代域名）</label>
+    <input type="text" id="tmdbProxy" placeholder="留空走官方地址">
+    <div class="grid-btns">
+      <button onclick="saveTmdb()">保存 Key</button>
+      <button onclick="runAction('verifyTmdb')">验证 Key</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>家长 PIN <span class="tag">电视端进入设置用</span></h2>
+    <label>4 位数字</label>
+    <input type="password" id="pin" inputmode="numeric" maxlength="4" placeholder="••••">
+    <div class="actions"><button onclick="savePin()">保存 PIN</button></div>
+  </div>
+
+  <div class="card">
+    <h2>媒体目录</h2>
+    <label>扫描根目录（每行一个，留空=自动扫描 U 盘根目录）</label>
+    <textarea id="roots" placeholder="/storage/6AE0-989D"></textarea>
+    <div class="muted" id="mounts" style="margin-top:8px"></div>
+    <div class="grid-btns">
+      <button onclick="fillMount()">填入检测到的目录</button>
+      <button onclick="saveRoots()">保存目录</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>分类 <span class="tag">刮削完成后自动打标，可手动改</span></h2>
+    <div style="max-height:420px;overflow:auto;margin-top:6px">
+      <table>
+        <thead><tr><th>合集</th><th style="width:44px"></th><th>分类</th></tr></thead>
+        <tbody id="catBody"></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button onclick="saveCategories()">保存分类</button>
+      <button class="ghost" onclick="runAction('reclassify')">全部重新分类</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>操作</h2>
+    <div class="grid-btns">
+      <button onclick="runAction('scan')">重新扫描媒体库</button>
+      <button onclick="runAction('scrape')">继续生成封面</button>
+      <button onclick="runAction('rescrape')">全部重新刮削</button>
+      <button class="warn" onclick="runAction('resetToday')">重置今日计时</button>
+    </div>
+    <div class="muted" style="margin-top:10px">
+      重置今日计时会把"今日已看"和"本轮已看"都清零，并解除当前的休息锁定。
+    </div>
+    <div class="actions">
+      <button class="ghost" onclick="newCode()">重新生成访问码</button>
+      <button class="ghost" onclick="logout()">退出</button>
+    </div>
+  </div>
+
+  <div class="muted" style="text-align:center;margin-top:18px">
+    本页只在家庭局域网内可访问，所有写入会立刻同步到电视。
+  </div>
+</div>
+
+<div id="login" class="hidden">
+  <div class="box">
+    <h1>输入访问码</h1>
+    <div class="sub">电视「家长设置」页顶部显示的 6 位数字</div>
+    <input type="password" id="codeInput" inputmode="numeric" maxlength="6" placeholder="••••••">
+    <button class="primary" style="width:100%" onclick="submitCode()">进入</button>
+    <div class="muted" style="margin-top:12px" id="loginTip"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let CODE = localStorage.getItem('kidstv_code') || '';
+let DATA = null;
+let timer = null;
+
+const $ = (id) => document.getElementById(id);
+
+function toast(msg, isError) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isError ? ' err' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 2600);
+}
+
+async function api(path, form) {
+  const opts = { method: 'GET', headers: { 'X-Code': CODE } };
+  if (form) {
+    opts.method = 'POST';
+    opts.headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+    opts.body = new URLSearchParams(form).toString();
+  }
+  const res = await fetch(path, opts);
+  if (res.status === 401) {
+    showLogin();
+    throw new Error('访问码不对');
+  }
+  const text = await res.text();
+  try { return JSON.parse(text); } catch (e) { return { ok: false, error: text.slice(0, 120) }; }
+}
+
+function showLogin(tip) {
+  $('login').classList.remove('hidden');
+  $('loginTip').textContent = tip || '';
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+function hideLogin() { $('login').classList.add('hidden'); }
+
+async function submitCode() {
+  const value = $('codeInput').value.trim();
+  if (value.length !== 6) { $('loginTip').textContent = '访问码是 6 位数字'; return; }
+  CODE = value;
+  try {
+    await api('/api/state');
+    localStorage.setItem('kidstv_code', CODE);
+    hideLogin();
+    startPolling();
+  } catch (e) {
+    $('loginTip').textContent = '访问码不对，再看看电视屏幕';
+  }
+}
+
+function logout() {
+  localStorage.removeItem('kidstv_code');
+  CODE = '';
+  showLogin('已退出');
+}
+
+async function refresh() {
+  try {
+    DATA = await api('/api/state');
+  } catch (e) { return; }
+  render(DATA);
+}
+
+function render(d) {
+  $('deviceLine').textContent = `${d.deviceName} · ${d.ip}:${d.port}`;
+  $('dayKey').textContent = d.counters.dayKey || '';
+
+  const scan = d.scan;
+  const scanText = {
+    idle: '待扫描', scanning: `扫描中 ${scan.scanned} 个`,
+    done: `完成，${scan.found} 个文件${scan.skipped ? '（跳过 ' + scan.skipped + ' 个不可读）' : ''}`,
+    nostorage: '未找到 U 盘', failed: '扫描失败'
+  }[scan.state] || scan.state;
+  $('stScan').textContent = scanText;
+
+  const sc = d.scrape;
+  if (sc.running) {
+    $('stScrape').textContent = `${sc.done}/${sc.total}${sc.current ? '（' + sc.current.slice(0, 12) + '）' : ''}`;
+    $('scrapeBar').style.width = sc.total ? Math.round(sc.done * 100 / sc.total) + '%' : '0%';
+  } else {
+    $('stScrape').textContent = sc.total ? `空闲（上次 ${sc.total} 条）` : '空闲';
+    $('scrapeBar').style.width = '0%';
+  }
+
+  const c = d.config;
+  const ctr = d.counters;
+  const limit = c.dailyEnabled ? c.dailyMinutes + ctr.bonusMin : 0;
+  $('stDaily').textContent = c.dailyEnabled ? `${ctr.dailyMin} / ${limit} 分钟` : `${ctr.dailyMin} 分钟（未限）`;
+  $('stSession').textContent = `${ctr.sessionMin} / ${c.sessionMinutes} 分钟`;
+
+  // 表单只在没有聚焦时回填，避免打字被覆盖
+  if (!isEditing()) {
+    $('sessionMinutes').value = c.sessionMinutes;
+    $('dailyMinutes').value = c.dailyMinutes;
+    $('extraMinutes').value = c.extraMinutes;
+    $('cooldownSec').value = c.cooldownSec;
+    $('difficulty').value = String(c.difficulty);
+    $('dailyEnabled').checked = !!c.dailyEnabled;
+    $('tmdbTag').textContent = d.tmdb.configured ? '已配置' : '未配置';
+    $('tmdbProxy').value = d.tmdb.proxy || '';
+    $('roots').value = (d.roots || []).join('\n');
+    $('mounts').textContent = (d.mounts && d.mounts.length)
+      ? '检测到：' + d.mounts.join('  ')
+      : '未检测到额外挂载点';
+  }
+  renderCategories(d);
+}
+
+let catRendered = '';
+function renderCategories(d) {
+  const list = d.collections || [];
+  const sig = JSON.stringify(list.map(x => [x.id, x.category])) + '|' + JSON.stringify(d.categories);
+  if (sig === catRendered) return;
+  catRendered = sig;
+  const body = $('catBody');
+  body.innerHTML = '';
+  list.forEach(item => {
+    const tr = document.createElement('tr');
+    const tdName = document.createElement('td');
+    tdName.textContent = item.title;
+    const tdCount = document.createElement('td');
+    tdCount.className = 'muted';
+    tdCount.textContent = item.count;
+    const tdSel = document.createElement('td');
+    tdSel.className = 'sel';
+    const sel = document.createElement('select');
+    sel.dataset.id = item.id;
+    d.categories.forEach(cat => {
+      const o = document.createElement('option');
+      o.value = cat; o.textContent = cat;
+      if (cat === item.category) o.selected = true;
+      sel.appendChild(o);
+    });
+    if (!item.category) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = '未分类'; o.selected = true;
+      sel.insertBefore(o, sel.firstChild);
+    }
+    tdSel.appendChild(sel);
+    tr.appendChild(tdName); tr.appendChild(tdCount); tr.appendChild(tdSel);
+    body.appendChild(tr);
+  });
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="3" class="muted">还没有合集，先扫描媒体库</td></tr>';
+  }
+}
+
+function isEditing() {
+  const active = document.activeElement;
+  if (!active) return false;
+  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
+}
+
+async function saveConfig() {
+  const form = {
+    sessionMinutes: $('sessionMinutes').value || 30,
+    dailyMinutes: $('dailyMinutes').value || 90,
+    extraMinutes: $('extraMinutes').value || 0,
+    cooldownSec: $('cooldownSec').value || 0,
+    difficulty: $('difficulty').value,
+    dailyEnabled: $('dailyEnabled').checked ? 'true' : 'false'
+  };
+  const r = await api('/api/config', form);
+  toast(r.ok ? '观看时间已保存' : (r.error || '保存失败'), !r.ok);
+  refresh();
+}
+
+async function saveTmdb() {
+  const r = await api('/api/tmdb', { key: $('tmdbKey').value.trim(), proxy: $('tmdbProxy').value.trim() });
+  toast(r.ok ? 'Key 已保存' : (r.error || '保存失败'), !r.ok);
+  refresh();
+}
+
+async function savePin() {
+  const pin = $('pin').value.trim();
+  if (!/^\d{4}$/.test(pin)) { toast('PIN 必须是 4 位数字', true); return; }
+  const r = await api('/api/pin', { pin });
+  toast(r.ok ? 'PIN 已更新' : (r.error || '保存失败'), !r.ok);
+  $('pin').value = '';
+}
+
+async function saveRoots() {
+  const r = await api('/api/roots', { roots: $('roots').value });
+  toast(r.ok ? `已保存 ${r.count} 个目录` : (r.error || '保存失败'), !r.ok);
+  refresh();
+}
+
+function fillMount() {
+  if (!DATA || !DATA.mounts || !DATA.mounts.length) { toast('没检测到挂载目录', true); return; }
+  $('roots').value = DATA.mounts.join('\n');
+}
+
+async function saveCategories() {
+  const selects = $('catBody').querySelectorAll('select');
+  let changed = 0;
+  for (const sel of selects) {
+    const r = await api('/api/category', { id: sel.dataset.id, category: sel.value });
+    if (r.ok) changed++;
+  }
+  toast(`已保存 ${changed} 个分类`);
+  catRendered = '';
+  refresh();
+}
+
+async function runAction(name) {
+  if (name === 'resetToday' && !confirm('确定把今天的计时全部清零吗？')) return;
+  const r = await api('/api/action', { name });
+  toast(r.ok ? (r.message || '已完成') : (r.error || '操作失败'), !r.ok);
+  refresh();
+}
+
+async function newCode() {
+  if (!confirm('重新生成访问码？其他设备需要重新输入。')) return;
+  const r = await api('/api/action', { name: 'newCode' });
+  if (r.ok) {
+    CODE = r.code;
+    localStorage.setItem('kidstv_code', CODE);
+    toast('新访问码：' + r.code + '（电视端也会同步）');
+  }
+}
+
+function startPolling() {
+  if (timer) clearInterval(timer);
+  refresh();
+  timer = setInterval(refresh, 4000);
+}
+
+(async function boot() {
+  if (!CODE) { showLogin(); return; }
+  try {
+    DATA = await api('/api/state');
+    hideLogin();
+    render(DATA);
+    startPolling();
+  } catch (e) {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

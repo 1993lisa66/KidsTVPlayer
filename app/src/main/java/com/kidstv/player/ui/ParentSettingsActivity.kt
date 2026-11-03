@@ -8,21 +8,23 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
-import com.kidstv.player.data.TmdbConfig
 import com.kidstv.player.data.WatchConfig
 import com.kidstv.player.databinding.ActivityParentSettingsBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
-import com.kidstv.player.scrape.TmdbClient
 import com.kidstv.player.watch.WatchController
+import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 家长设置：PIN 门禁 + 时长/难度/PIN/Key/目录配置 + 扫描与刮削入口。
- * 所有配置改动立即生效（写 DataStore 并刷新 WatchController）。
+ * 家长设置（电视端）：只做"选择题"。
+ *
+ * 遥控器没有数字键也没有软键盘，所以在电视上只保留左右切换的档位；
+ * TMDB Key、精确分钟数、媒体路径、分类全部交给局域网网页端（[LanServer]）。
  */
 class ParentSettingsActivity : AppCompatActivity() {
 
@@ -33,8 +35,9 @@ class ParentSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityParentSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
         binding.statusText.text = ""
+
+        renderWebEntry()
 
         lifecycleScope.launch {
             val changed = ServiceLocator.settings.pinChanged()
@@ -53,8 +56,8 @@ class ParentSettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * 这台固件上 ScrollView 内的自动寻焦会跳过中间几行（实测从顶部直接跳到只读路径），
-     * 所以上下键按声明顺序显式串起来，遥控器行为才可预测。
+     * 这台固件上 ScrollView 内的自动寻焦会跳过中间几行，所以上下键按声明顺序显式串起来。
+     * 左右键由 [SelectRow] 自己消费，不会走到这里。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN &&
@@ -74,117 +77,139 @@ class ParentSettingsActivity : AppCompatActivity() {
 
     private val fieldOrder: List<View>
         get() = listOf(
-            binding.sessionInput, binding.dailyInput, binding.cooldownInput, binding.difficultyInput,
-            binding.extraInput, binding.pinInput, binding.tmdbKeyInput, binding.proxyInput,
-            binding.btnDetect, binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
-            binding.btnVerify, binding.btnImportKey, binding.btnReset, binding.btnSave
+            binding.rowSession, binding.rowDaily, binding.rowExtra,
+            binding.rowCooldown, binding.rowDifficulty,
+            binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
+            binding.btnImportKey, binding.btnReset
         )
+
+    /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
+    private fun renderWebEntry() {
+        lifecycleScope.launch {
+            var url: String? = null
+            for (i in 0 until 10) {
+                url = LanServer.address()
+                if (url != null) break
+                delay(300)
+            }
+            val code = ServiceLocator.settings.lanCode()
+            binding.webUrl.text = url ?: "未启动，请重新打开应用"
+            binding.webCode.text = getString(R.string.parent_web_code, code)
+        }
+    }
 
     private fun loadSettings() {
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
-            val pin = ServiceLocator.settings.pin()
-            val tmdb = ServiceLocator.settings.tmdb()
-            val roots = ServiceLocator.settings.roots()
 
-            binding.sessionInput.setText(config.sessionMinutes.toString())
-            binding.dailyInput.setText(config.dailyMinutes.toString())
-            binding.cooldownInput.setText(config.cooldownSec.toString())
-            binding.difficultyInput.setText(config.difficulty.toString())
-            binding.extraInput.setText(config.extraMinutes.toString())
-            binding.pinInput.setText(pin)
-            binding.tmdbKeyInput.setText(tmdb.apiKey)
-            binding.proxyInput.setText(tmdb.proxyBase)
-            binding.rootValue.text = if (roots.isEmpty()) {
-                "未设置（将扫描 U 盘根目录）"
-            } else {
-                roots.joinToString("\n")
-            }
-            binding.tmdbNote.text = if (tmdb.enabled) {
-                "TMDB 已配置"
-            } else {
-                getString(R.string.parent_tmdb_empty)
-            }
-            refreshUsage()
+            bindNumberRow(
+                binding.rowSession, getString(R.string.parent_session),
+                SESSION_OPTIONS, config.sessionMinutes
+            ) { "$it 分钟" }
 
-            binding.btnSave.setOnClickListener { save() }
-            binding.btnDetect.setOnClickListener { detectRoot() }
+            bindNumberRow(
+                binding.rowDaily, getString(R.string.parent_daily),
+                DAILY_OPTIONS, if (config.dailyEnabled) config.dailyMinutes else 0
+            ) { if (it == 0) "不限制" else "$it 分钟" }
+
+            bindNumberRow(
+                binding.rowExtra, getString(R.string.parent_extra),
+                EXTRA_OPTIONS, config.extraMinutes
+            ) { if (it == 0) "同本轮" else "+$it 分钟" }
+
+            bindNumberRow(
+                binding.rowCooldown, getString(R.string.parent_cooldown),
+                COOLDOWN_OPTIONS, config.cooldownSec
+            ) { if (it == 0) "立即出题" else "$it 秒" }
+
+            bindNumberRow(
+                binding.rowDifficulty, getString(R.string.parent_difficulty),
+                DIFFICULTY_OPTIONS, config.difficulty
+            ) { difficultyLabel(it) }
+
+            binding.rowSession.onValueChanged = { persistRows() }
+            binding.rowDaily.onValueChanged = { persistRows() }
+            binding.rowExtra.onValueChanged = { persistRows() }
+            binding.rowCooldown.onValueChanged = { persistRows() }
+            binding.rowDifficulty.onValueChanged = { persistRows() }
+
             binding.btnRescan.setOnClickListener { rescan() }
             binding.btnScrape.setOnClickListener { scrape() }
             binding.btnRescrapeAll.setOnClickListener { rescrapeAll() }
-            binding.btnVerify.setOnClickListener { verifyKey() }
             binding.btnImportKey.setOnClickListener { importKeyFromUsb() }
             binding.btnReset.setOnClickListener { resetToday() }
 
-            // 数值项都改成点开遥控器数字面板，否则电视上没有键盘可以改
-            attachNumberEditor(binding.sessionInput, R.string.num_session, 1, 240)
-            attachNumberEditor(binding.dailyInput, R.string.num_daily, 1, 480)
-            attachNumberEditor(binding.cooldownInput, R.string.num_cooldown, 0, 600)
-            attachNumberEditor(binding.difficultyInput, R.string.num_difficulty, 1, 3)
-            attachNumberEditor(binding.extraInput, R.string.num_extra, 0, 120)
-            attachNumberEditor(binding.pinInput, R.string.num_pin, 0, 9999, maxLength = 4) { value ->
-                // 密码固定 4 位，补前导零
-                val text = value.toString().padStart(4, '0')
-                binding.pinInput.text = text
-            }
-
-            // 起始焦点直接落在第一个可改的项上，否则焦点会落到只读的路径文本上
-            binding.sessionInput.requestFocus()
+            refreshUsage()
+            binding.rowSession.requestFocus()
         }
 
         observeWork()
     }
 
-    private fun attachNumberEditor(
-        view: android.widget.TextView,
-        titleRes: Int,
-        min: Int,
-        max: Int,
-        maxLength: Int = 4,
-        apply: (Int) -> Unit = { value -> view.text = value.toString() }
+    private fun bindNumberRow(
+        row: SelectRow,
+        label: String,
+        base: List<Int>,
+        current: Int,
+        format: (Int) -> String
     ) {
-        view.setOnClickListener {
-            val current = view.text.toString().toIntOrNull() ?: min
-            NumberInputDialog(
-                activity = this,
-                title = getString(titleRes),
-                initial = current,
-                maxLength = maxLength,
-                min = min,
-                max = max,
-                onConfirm = { value ->
-                    apply(value)
-                    // 直接落库，避免家长改完忘记点保存
-                    persistCurrentInputs()
-                }
-            ).show()
-        }
+        val (values, index) = row.optionsWithCurrent(base, current)
+        row.setLabel(label)
+        row.setSelection(values.map(format), index)
+        // 实际数值挂在 tag 上，读的时候不受显示文案影响
+        row.tag = values
     }
 
-    /** 把当前界面上的值写回配置（不含 TMDB Key，Key 需要点保存） */
-    private fun persistCurrentInputs() {
+    private fun rowValue(row: SelectRow): Int {
+        @Suppress("UNCHECKED_CAST")
+        val values = row.tag as? List<Int> ?: return 0
+        return values.getOrElse(row.selectedIndex) { values.firstOrNull() ?: 0 }
+    }
+
+    /** 改完立即落库，避免家长改完忘了"保存" */
+    private fun persistRows() {
         lifecycleScope.launch {
             val settings = ServiceLocator.settings
             val old = settings.config()
-            settings.saveConfig(
-                old.copy(
-                    sessionMinutes = binding.sessionInput.text.toString().toIntOrNull()
-                        ?: old.sessionMinutes,
-                    dailyMinutes = binding.dailyInput.text.toString().toIntOrNull()
-                        ?: old.dailyMinutes,
-                    cooldownSec = binding.cooldownInput.text.toString().toIntOrNull()
-                        ?: old.cooldownSec,
-                    difficulty = binding.difficultyInput.text.toString().toIntOrNull()
-                        ?: old.difficulty,
-                    extraMinutes = binding.extraInput.text.toString().toIntOrNull()
-                        ?: old.extraMinutes
-                )
+            val daily = rowValue(binding.rowDaily)
+            val updated = WatchConfig(
+                sessionMinutes = rowValue(binding.rowSession).coerceIn(1, 240),
+                dailyMinutes = if (daily <= 0) old.dailyMinutes else daily.coerceIn(1, 480),
+                dailyEnabled = daily > 0,
+                cooldownSec = rowValue(binding.rowCooldown).coerceIn(0, 600),
+                difficulty = rowValue(binding.rowDifficulty).coerceIn(1, 3),
+                extraMinutes = rowValue(binding.rowExtra).coerceIn(0, 120)
             )
-            val pin = binding.pinInput.text.toString()
-            if (pin.length == 4) settings.setPin(pin)
-
+            settings.saveConfig(updated)
             WatchController.applyConfig(settings.config(), settings.counters())
             refreshUsage()
+            binding.statusText.text = getString(R.string.parent_saved)
+        }
+    }
+
+    private fun difficultyLabel(value: Int): String = when (value) {
+        1 -> "简单"
+        3 -> "困难"
+        else -> "中等"
+    }
+
+    /** 今日已看 / 本轮已看，家长据此判断孩子还剩多少时间 */
+    private fun refreshUsage() {
+        lifecycleScope.launch {
+            val config = ServiceLocator.settings.config()
+            val counters = ServiceLocator.settings.counters()
+            val dailyLimit = config.dailyMinutes + counters.dailyBonusMinutes
+            binding.usageValue.text = buildString {
+                if (config.dailyEnabled) {
+                    append("今日已看 ${counters.dailyTotalSec / 60} / $dailyLimit 分钟")
+                    if (counters.dailyBonusMinutes > 0) {
+                        append("（豁免 +${counters.dailyBonusMinutes} 分钟）")
+                    }
+                } else {
+                    append("今日已看 ${counters.dailyTotalSec / 60} 分钟（未开启每日上限）")
+                }
+                append("\n本轮已看 ${counters.accumulatedSec / 60} / ${config.sessionMinutes} 分钟")
+            }
         }
     }
 
@@ -211,24 +236,8 @@ class ParentSettingsActivity : AppCompatActivity() {
                 toast(getString(R.string.parent_import_missing))
                 return@launch
             }
-            binding.tmdbKeyInput.setText(key)
-            if (proxy.isNotBlank()) binding.proxyInput.setText(proxy)
             ServiceLocator.settings.saveTmdb(key, proxy)
-            binding.tmdbNote.text = "TMDB 已配置"
             toast(getString(R.string.parent_import_ok, file.absolutePath))
-        }
-    }
-
-    /** 今日已看 / 本轮已看，家长据此判断孩子还剩多少时间 */
-    private fun refreshUsage() {
-        lifecycleScope.launch {
-            val config = ServiceLocator.settings.config()
-            val counters = ServiceLocator.settings.counters()
-            val dailyLimit = config.dailyMinutes + counters.dailyBonusMinutes
-            binding.usageValue.text =
-                "今日已看 ${counters.dailyTotalSec / 60} / $dailyLimit 分钟" +
-                    "（豁免 +${counters.dailyBonusMinutes} 分钟）\n" +
-                    "本轮已看 ${counters.accumulatedSec / 60} / ${config.sessionMinutes} 分钟"
         }
     }
 
@@ -244,33 +253,10 @@ class ParentSettingsActivity : AppCompatActivity() {
                     dayKey = settings.todayKey()
                 )
             )
-            val config = settings.config()
-            WatchController.applyConfig(config, settings.counters())
+            WatchController.applyConfig(settings.config(), settings.counters())
             WatchController.clearRest()
             refreshUsage()
-            Toast.makeText(
-                this@ParentSettingsActivity,
-                R.string.parent_reset_done,
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    private fun verifyKey() {
-        val key = binding.tmdbKeyInput.text.toString().trim()
-        val proxy = binding.proxyInput.text.toString().trim()
-        if (key.isBlank()) {
-            toast(getString(R.string.parent_key_empty))
-            return
-        }
-        binding.statusText.text = getString(R.string.parent_key_checking)
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                TmdbClient(TmdbConfig(key, proxy)).verifyKey()
-            }
-            binding.statusText.text = getString(
-                if (ok) R.string.parent_key_ok else R.string.parent_key_bad
-            )
+            toast(getString(R.string.parent_reset_done))
         }
     }
 
@@ -282,99 +268,26 @@ class ParentSettingsActivity : AppCompatActivity() {
     private fun observeWork() {
         lifecycleScope.launch {
             ServiceLocator.scanner.state.collect { state ->
-                when (state) {
-                    is ScanState.Scanning -> binding.statusText.text =
-                        "${getString(R.string.status_scanning)} (${state.scanned})"
-
-                    is ScanState.Done -> binding.statusText.text =
-                        "扫描完成：${state.found} 个文件（新增 ${state.added}）"
-
-                    is ScanState.NoStorage -> binding.statusText.text =
-                        getString(R.string.status_no_usb)
-
-                    is ScanState.Failed -> binding.statusText.text = "扫描失败：${state.message}"
-                    ScanState.Idle -> Unit
+                binding.statusText.text = when (state) {
+                    is ScanState.Scanning -> "${getString(R.string.status_scanning)} (${state.scanned})"
+                    is ScanState.Done -> buildString {
+                        append("扫描完成：${state.found} 个文件")
+                        if (state.skipped > 0) append("，跳过 ${state.skipped} 个无法读取的")
+                    }
+                    is ScanState.NoStorage -> getString(R.string.status_no_usb)
+                    is ScanState.Failed -> "扫描失败：${state.message}"
+                    ScanState.Idle -> binding.statusText.text ?: ""
                 }
             }
         }
         lifecycleScope.launch {
             ServiceLocator.scraper.progress.collect { progress ->
                 if (progress.running) {
-                    binding.statusText.text =
-                        "刮削中 ${progress.done}/${progress.total}：${progress.current}"
+                    binding.statusText.text = "生成封面 ${progress.done}/${progress.total}：${progress.current}"
                 } else if (progress.total > 0) {
-                    binding.statusText.text = "刮削完成：${progress.total} 条"
+                    binding.statusText.text = "封面生成完成：${progress.total} 条"
                 }
             }
-        }
-    }
-
-    private fun save() {
-        val session = binding.sessionInput.text.toString().toIntOrNull() ?: 30
-        val daily = binding.dailyInput.text.toString().toIntOrNull() ?: 90
-        val cooldown = binding.cooldownInput.text.toString().toIntOrNull() ?: 0
-        val difficulty = binding.difficultyInput.text.toString().toIntOrNull() ?: 2
-        val extra = binding.extraInput.text.toString().toIntOrNull() ?: 0
-        val pin = binding.pinInput.text.toString().trim()
-        val key = binding.tmdbKeyInput.text.toString().trim()
-        val proxy = binding.proxyInput.text.toString().trim()
-
-        if (pin.length != 4 || pin.toIntOrNull() == null) {
-            toast(getString(R.string.parent_pin_invalid))
-            return
-        }
-
-        lifecycleScope.launch {
-            val settings = ServiceLocator.settings
-            val oldPin = settings.pin()
-
-            settings.saveConfig(
-                WatchConfig(
-                    sessionMinutes = session,
-                    dailyMinutes = daily,
-                    dailyEnabled = true,
-                    cooldownSec = cooldown,
-                    difficulty = difficulty,
-                    extraMinutes = extra
-                )
-            )
-            if (pin != oldPin) settings.setPin(pin)
-            settings.saveTmdb(key, proxy)
-
-            val config = settings.config()
-            val counters = settings.counters()
-            WatchController.applyConfig(config, counters)
-
-            binding.tmdbNote.text = if (key.isBlank()) {
-                getString(R.string.parent_tmdb_empty)
-            } else {
-                "TMDB 已配置"
-            }
-            refreshUsage()
-
-            toast(getString(R.string.parent_saved))
-        }
-    }
-
-    private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun detectRoot() {
-        val roots = StorageLocator.findMountRoots()
-        if (roots.isEmpty()) {
-            Toast.makeText(this, "未检测到可用的 U 盘目录", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val target = roots.first()
-        lifecycleScope.launch {
-            ServiceLocator.settings.setRoots(listOf(target.absolutePath))
-            binding.rootValue.text = target.absolutePath
-            Toast.makeText(
-                this@ParentSettingsActivity,
-                "已设置：${target.absolutePath}",
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
@@ -386,6 +299,20 @@ class ParentSettingsActivity : AppCompatActivity() {
 
     private fun scrape() {
         ServiceLocator.scraper.scrapeAsync()
-        binding.statusText.text = "开始刮削…"
+        binding.statusText.text = "开始生成封面…"
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private val SESSION_OPTIONS = listOf(15, 20, 30, 45, 60, 90)
+
+        /** 0 表示不限制 */
+        private val DAILY_OPTIONS = listOf(0, 60, 90, 120, 150, 180, 240)
+        private val EXTRA_OPTIONS = listOf(0, 10, 15, 20, 30)
+        private val COOLDOWN_OPTIONS = listOf(0, 10, 30, 60)
+        private val DIFFICULTY_OPTIONS = listOf(1, 2, 3)
     }
 }

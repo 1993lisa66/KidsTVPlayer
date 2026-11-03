@@ -32,6 +32,23 @@ interface CollectionDao {
     )
     fun observeAllWithCount(): Flow<List<CollectionWithCount>>
 
+    /** 网页端一次性拉取用（不需要 Flow） */
+    @Query(
+        """
+        SELECT c.*, (
+            SELECT COUNT(*) FROM media_item m
+            WHERE m.collectionId = c.id AND m.offline = 0
+        ) AS itemCount
+        FROM collection c
+        WHERE (
+            SELECT COUNT(*) FROM media_item m2
+            WHERE m2.collectionId = c.id AND m2.offline = 0
+        ) > 0
+        ORDER BY c.sortOrder ASC, c.title ASC
+        """
+    )
+    suspend fun allWithCount(): List<CollectionWithCount>
+
     @Query("SELECT * FROM collection WHERE id = :id")
     suspend fun byId(id: Long): CollectionEntity?
 
@@ -52,6 +69,16 @@ interface CollectionDao {
 
     @Query("UPDATE collection SET title = :title WHERE id = :id")
     suspend fun updateTitle(id: Long, title: String)
+
+    @Query("SELECT * FROM collection ORDER BY sortOrder ASC, title ASC")
+    suspend fun all(): List<CollectionEntity>
+
+    @Query("UPDATE collection SET category = :category WHERE id = :id")
+    suspend fun updateCategory(id: Long, category: String?)
+
+    /** 重新分类：清空后由分类器重新打标 */
+    @Query("UPDATE collection SET category = NULL")
+    suspend fun clearCategories()
 
     /** 清掉没有任何条目的空合集 */
     @Query(
@@ -158,6 +185,23 @@ interface MediaDao {
 
     @Query("UPDATE media_item SET offline = 1")
     suspend fun markAllOffline()
+
+    @Query("UPDATE media_item SET offline = 0 WHERE id IN (:ids)")
+    suspend fun markOnlineByIds(ids: List<Long>)
+
+    /**
+     * 扫描结束后的离线状态刷新：本次扫到的置在线，其余置离线。
+     *
+     * 必须在同一个事务里做完。以前是在扫描「开始」时 markAllOffline()，而首页只统计
+     * offline = 0 的条目，于是每次重扫整库都会瞬间消失几秒（分类 chip 只剩「全部」、
+     * 卡片全空、焦点被打散），体验非常糟。改成扫完统一刷新后，扫描期间库一直可见。
+     */
+    @Transaction
+    suspend fun refreshOnlineState(seenIds: List<Long>) {
+        markAllOffline()
+        // SQLite 单条语句的绑定变量上限是 999，按 900 一批切开
+        seenIds.chunked(900).forEach { markOnlineByIds(it) }
+    }
 
     @Query("UPDATE media_item SET offline = 0 WHERE filePath = :path")
     suspend fun markOnline(path: String)
