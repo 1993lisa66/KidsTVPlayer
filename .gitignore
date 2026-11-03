@@ -9,3 +9,15 @@ captures/
 *.apk
 *.aab
 output.json
+build/
+
+# 本地工具链（scripts/setup-env.sh 下载，约 700MB，可随时删除重建）
+tools/
+
+# 本地签名（build.sh 自动生成，切勿提交；丢了这个密钥就无法覆盖安装）
+keystore/
+keystore.properties
+
+# 调试产物
+*.log
+screen*.png

@@ -3,6 +3,7 @@ package com.kidstv.player.scan
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.db.MediaItemEntity
@@ -54,6 +55,7 @@ class UsbScanner(
     suspend fun scan(): ScanResult = mutex.withLock { doScan() }
 
     private suspend fun doScan(): ScanResult {
+        val startedAt = System.currentTimeMillis()
         _state.value = ScanState.Scanning(0)
 
         // 先全部标记离线；本次扫到的文件会在入库时自动置回在线
@@ -61,31 +63,98 @@ class UsbScanner(
 
         val roots = StorageLocator.resolveScanRoots(settings.roots())
         if (roots.isEmpty()) {
+            Log.w(TAG, "扫描中止：未找到可用的存储挂载点")
             _state.value = ScanState.NoStorage
             return ScanResult(0, 0)
         }
+        Log.i(TAG, "扫描开始，根目录 ${roots.size} 个：${roots.joinToString()}")
 
         var found = 0
         var added = 0
+        val pending = ArrayList<MediaItemEntity>(BATCH_SIZE)
+        // 同一目录下的文件共享合集，缓存掉重复的 ensureCollection 查询
+        val collectionCache = HashMap<String, Long>()
+
+        suspend fun flush() {
+            if (pending.isEmpty()) return
+            repository.saveScanned(pending.toList())
+            pending.clear()
+        }
 
         roots.forEach { root ->
             walk(root).forEach { file ->
                 runCatching {
+                    val dirPath = file.parent ?: ""
                     val existing = repository.mediaByPath(file.absolutePath)
-                    repository.saveScanned(listOf(buildItem(file, existing)))
+                    val parsed = FilenameParser.parse(file.name)
+                    val collectionId = collectionCache[dirPath] ?: repository.ensureCollection(
+                        dirPath,
+                        FilenameParser.collectionTitleFromDir(dirPath, parsed.title)
+                    ).also { collectionCache[dirPath] = it }
+
+                    pending.add(toEntity(file, parsed, collectionId, existing))
                     found++
                     if (existing == null) added++
                 }
-                if (found > 0 && found % 20 == 0) {
+                if (pending.size >= BATCH_SIZE) {
+                    flush()
                     _state.value = ScanState.Scanning(found)
                 }
             }
         }
+        flush()
 
         repository.cleanupEmptyCollections()
         _state.value = ScanState.Done(found, added)
+        Log.i(TAG, "扫描完成：共 $found 个视频，新增 $added 个，耗时 ${System.currentTimeMillis() - startedAt}ms")
+
+        // 编码/时长探测要逐个开 MediaExtractor，783 个文件能把扫描拖到一个小时。
+        // 改为扫描结束后后台补全，列表先出来，时长稍后自动填上。
+        scope.launch { probeMissing() }
+
         return ScanResult(found, added)
     }
+
+    /** 后台补齐扫描阶段跳过的编码/分辨率/时长 */
+    private suspend fun probeMissing() {
+        val pending = repository.needProbe()
+        if (pending.isEmpty()) return
+        val startedAt = System.currentTimeMillis()
+        var done = 0
+        pending.forEach { item ->
+            val p = probe(File(item.filePath)) ?: return@forEach
+            repository.saveProbe(item.id, p.codec, p.width, p.height, p.durationMs)
+            done++
+        }
+        Log.i(TAG, "探测补全：$done/${pending.size} 个，耗时 ${System.currentTimeMillis() - startedAt}ms")
+    }
+
+    private fun toEntity(
+        file: File,
+        parsed: com.kidstv.player.scan.ParsedName,
+        collectionId: Long,
+        existing: MediaItemEntity?
+    ): MediaItemEntity = MediaItemEntity(
+        id = mediaId(file.absolutePath, file.length(), file.lastModified()),
+        collectionId = collectionId,
+        title = parsed.title,
+        year = parsed.year ?: existing?.year,
+        overview = existing?.overview,
+        season = parsed.season ?: existing?.season,
+        episode = parsed.episode ?: existing?.episode,
+        filePath = file.absolutePath,
+        fileSize = file.length(),
+        fileModified = file.lastModified(),
+        posterPath = existing?.posterPath,
+        codec = existing?.codec,
+        width = existing?.width ?: 0,
+        height = existing?.height ?: 0,
+        durationMs = existing?.durationMs ?: 0L,
+        positionMs = existing?.positionMs ?: 0L,
+        offline = false,
+        scraped = existing?.scraped ?: false,
+        tmdbId = existing?.tmdbId
+    )
 
     private fun walk(root: File): Sequence<File> = sequence {
         val stack = ArrayDeque<Pair<File, Int>>()
@@ -105,40 +174,6 @@ class UsbScanner(
                 }
             }
         }
-    }
-
-    private suspend fun buildItem(file: File, existing: MediaItemEntity?): MediaItemEntity {
-        val parsed = FilenameParser.parse(file.name)
-        val dirPath = file.parent ?: ""
-        val collectionTitle = FilenameParser.collectionTitleFromDir(dirPath, parsed.title)
-        val collectionId = repository.ensureCollection(dirPath, collectionTitle)
-
-        val id = mediaId(file.absolutePath, file.length(), file.lastModified())
-
-        // 已入库且已有时长的不再重复探测（省 IO）
-        val probe = if (existing == null || existing.durationMs <= 0L) probe(file) else null
-
-        return MediaItemEntity(
-            id = id,
-            collectionId = collectionId,
-            title = parsed.title,
-            year = parsed.year ?: existing?.year,
-            overview = existing?.overview,
-            season = parsed.season ?: existing?.season,
-            episode = parsed.episode ?: existing?.episode,
-            filePath = file.absolutePath,
-            fileSize = file.length(),
-            fileModified = file.lastModified(),
-            posterPath = existing?.posterPath,
-            codec = probe?.codec ?: existing?.codec,
-            width = probe?.width ?: existing?.width ?: 0,
-            height = probe?.height ?: existing?.height ?: 0,
-            durationMs = probe?.durationMs ?: existing?.durationMs ?: 0L,
-            positionMs = existing?.positionMs ?: 0L,
-            offline = false,
-            scraped = existing?.scraped ?: false,
-            tmdbId = existing?.tmdbId
-        )
     }
 
     private data class Probe(val codec: String?, val width: Int, val height: Int, val durationMs: Long)
@@ -176,8 +211,12 @@ class UsbScanner(
     }
 
     companion object {
+        const val TAG = "KidsTV"
         private const val MAX_DEPTH = 8
         private const val MAX_FILES = 5000
+
+        /** 攒批入库，避免每个文件一次事务（783 个文件时差异接近一个数量级） */
+        private const val BATCH_SIZE = 50
 
         /** 「路径 + 大小 + 修改时间」→ 稳定 id，U 盘重插后仍命中同一记录 */
         fun mediaId(path: String, size: Long, modified: Long): Long {

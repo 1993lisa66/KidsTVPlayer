@@ -33,6 +33,9 @@ class MediaRepository(
 
     suspend fun needScrape(): List<MediaItemEntity> = mediaDao.needScrape()
 
+    /** 时长/编码还没探测过的条目（扫描阶段跳过探测，由后台补） */
+    suspend fun needProbe(): List<MediaItemEntity> = mediaDao.needProbe()
+
     suspend fun countOnline(): Int = mediaDao.countOnline()
 
     suspend fun markAllOffline() = mediaDao.markAllOffline()
@@ -48,7 +51,11 @@ class MediaRepository(
      */
     suspend fun ensureCollection(dirPath: String?, title: String): Long {
         val existing = if (!dirPath.isNullOrBlank()) collectionDao.byDir(dirPath) else null
-        if (existing != null) return existing.id
+        if (existing != null) {
+            // 命名规则升级后要回写旧记录，否则历史数据会一直沿用老名字
+            if (existing.title != title) collectionDao.updateTitle(existing.id, title)
+            return existing.id
+        }
 
         val byTitle = collectionDao.byTitle(title)
         if (dirPath.isNullOrBlank() && byTitle != null) return byTitle.id

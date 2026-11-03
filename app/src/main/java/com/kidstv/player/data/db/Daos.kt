@@ -22,6 +22,10 @@ interface CollectionDao {
             WHERE m.collectionId = c.id AND m.offline = 0
         ) AS itemCount
         FROM collection c
+        WHERE (
+            SELECT COUNT(*) FROM media_item m2
+            WHERE m2.collectionId = c.id AND m2.offline = 0
+        ) > 0
         ORDER BY c.sortOrder ASC, c.title ASC
         """
     )
@@ -81,6 +85,10 @@ interface MediaDao {
 
     @Query("SELECT * FROM media_item WHERE scraped = 0 OR posterPath IS NULL")
     suspend fun needScrape(): List<MediaItemEntity>
+
+    /** 扫描阶段不探测编码/时长，扫描结束后由后台补齐 */
+    @Query("SELECT * FROM media_item WHERE durationMs <= 0 AND offline = 0")
+    suspend fun needProbe(): List<MediaItemEntity>
 
     @Query("SELECT COUNT(*) FROM media_item WHERE offline = 0")
     suspend fun countOnline(): Int

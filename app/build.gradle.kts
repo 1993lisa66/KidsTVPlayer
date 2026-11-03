@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,6 +23,23 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // 本地签名配置：keystore.properties 由 scripts/build.sh 自动生成，不入库。
+    // 未签名的 release apk 无法安装到电视，因此 release 必须有签名。
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                val props = Properties().apply {
+                    keystorePropsFile.inputStream().use { load(it) }
+                }
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -29,6 +48,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -50,6 +72,12 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+    }
+
+    lint {
+        // 本应用为电视侧载（adb / U 盘安装），不上架 Google Play，
+        // 因此 targetSdk 28 这条 Play 上架规则不适用；其余 lint 检查保持启用。
+        disable += "ExpiredTargetSdkVersion"
     }
 }
 

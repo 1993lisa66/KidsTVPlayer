@@ -3,6 +3,7 @@ package com.kidstv.player.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
@@ -10,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.MediaItemEntity
@@ -106,6 +108,11 @@ class PlayerActivity : AppCompatActivity() {
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                Log.i(
+                    TAG,
+                    "播放状态=${stateName(playbackState)} isPlaying=${exo.isPlaying} " +
+                        "pos=${exo.currentPosition} dur=${exo.duration} buffered=${exo.bufferedPosition}"
+                )
                 when (playbackState) {
                     Player.STATE_READY -> {
                         val duration = exo.duration
@@ -123,10 +130,25 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                Log.i(TAG, "isPlaying=$isPlaying pos=${exo.currentPosition}")
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                Log.i(
+                    TAG,
+                    "视频尺寸=${videoSize.width}x${videoSize.height} " +
+                        "codec=${exo.videoFormat?.codecs} sampleMime=${exo.videoFormat?.sampleMimeType}"
+                )
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "播放错误 code=${error.errorCodeName} ${error.message}", error)
                 showError(error.message ?: "播放失败，可能是格式不受支持")
             }
         })
+
+        Log.i(TAG, "起播 ${file.absolutePath} from=${positionMs}ms size=${file.length()}")
 
         exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), positionMs.coerceAtLeast(0L))
         exo.prepare()
@@ -240,7 +262,17 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+
+    private fun stateName(state: Int): String = when (state) {
+        Player.STATE_IDLE -> "IDLE"
+        Player.STATE_BUFFERING -> "BUFFERING"
+        Player.STATE_READY -> "READY"
+        Player.STATE_ENDED -> "ENDED"
+        else -> "UNKNOWN($state)"
+    }
+
     companion object {
+        const val TAG = "KidsTV"
         const val EXTRA_MEDIA_ID = "extra_media_id"
     }
 }
