@@ -87,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnAlist.setOnClickListener {
             startActivity(Intent(this, AlistBrowserActivity::class.java))
         }
+        binding.btnOpenAlist.setOnClickListener {
+            startActivity(Intent(this, AlistBrowserActivity::class.java))
+        }
 
         ensurePermission()
         observeCollections()
@@ -108,6 +111,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
         syncGridTopPadding()
+
+        // 分类横滚时只在真正被截断的一侧显示渐隐，避免两端常驻把胶囊边缘弄脏
+        binding.categoryScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateCategoryFade() }
+        binding.categoryBar.post { updateCategoryFade() }
+    }
+
+    private fun updateCategoryFade() {
+        val maxScroll =
+            (binding.categoryBar.width - binding.categoryScroll.width).coerceAtLeast(0)
+        val scrollX = binding.categoryScroll.scrollX
+        binding.categoryFadeLeft.isVisible = scrollX > 1
+        binding.categoryFadeRight.isVisible = scrollX < maxScroll - 1
     }
 
     private fun syncGridTopPadding() {
@@ -179,21 +194,30 @@ class MainActivity : AppCompatActivity() {
                             return true
                         }
                     }
-                    if (chips.any { it.hasFocus() }) {
-                        binding.btnRefresh.requestFocus()
+                    // 空状态里的主按钮按上：回到当前选中的分类
+                    if (binding.btnOpenAlist.hasFocus()) {
+                        val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
+                        (target ?: binding.btnRefresh).requestFocus()
+                        return true
+                    }
+                    // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
+                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
+                        binding.btnAlist.hasFocus() || binding.btnParent.hasFocus()
+                    ) {
                         return true
                     }
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (chips.any { it.hasFocus() }) {
-                        focusFirstCard()
-                        return true
-                    }
-                    if (binding.btnRefresh.hasFocus() || binding.btnAlist.hasFocus() ||
-                        binding.btnParent.hasFocus()
+                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
+                        binding.btnAlist.hasFocus() || binding.btnParent.hasFocus()
                     ) {
-                        focusFirstCard()
+                        // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
+                        if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
+                            binding.btnOpenAlist.requestFocus()
+                        } else {
+                            focusFirstCard()
+                        }
                         return true
                     }
                 }
@@ -265,8 +289,14 @@ class MainActivity : AppCompatActivity() {
         chips.clear()
 
         val entries = mutableListOf<String?>(null)
-        CategoryClassifier.ALL.filter { it in present }.forEach { entries.add(it) }
-        if (hasUncategorized) entries.add(UNCATEGORIZED)
+        if (LAYOUT_TEST_MANY_CHIPS) {
+            // 临时：模拟 9 个分类，验证"分类很多时不会挤掉右侧按钮"
+            listOf("儿歌童谣", "动画卡通", "英语启蒙", "数学认知", "科普认知", "睡前故事", "其他", "未分类")
+                .forEach { entries.add(it) }
+        } else {
+            CategoryClassifier.ALL.filter { it in present }.forEach { entries.add(it) }
+            if (hasUncategorized) entries.add(UNCATEGORIZED)
+        }
 
         entries.forEach { category ->
             val chip = buildChip(category)
@@ -277,6 +307,8 @@ class MainActivity : AppCompatActivity() {
         focusedLabel?.let { label ->
             chips.firstOrNull { it.text.toString() == label }?.requestFocus()
         }
+        // 分类数量变了，内容宽度也变了，重新判断两端渐隐
+        binding.categoryScroll.post { updateCategoryFade() }
     }
 
     private fun buildChip(category: String?): TextView {
@@ -285,7 +317,7 @@ class MainActivity : AppCompatActivity() {
             text = label
             textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(dp(22), dp(10), dp(22), dp(10))
+            setPadding(dp(18), dp(10), dp(18), dp(10))
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip)
             isFocusable = true
             isClickable = true
@@ -372,19 +404,25 @@ class MainActivity : AppCompatActivity() {
         val state = scanState
         val show = adapter.itemCount == 0 && state !is ScanState.Scanning
         binding.empty.isVisible = show
+        // 列表里没有可选的卡片时，"方向键选择 · OK 进入合集"这句提示反而误导，先藏起来
+        binding.hint.isVisible = adapter.itemCount > 0
         if (!show) return
         when {
             state is ScanState.NoStorage -> {
                 binding.emptyTitle.setText(R.string.empty_title_no_usb)
                 binding.emptyNote.setText(R.string.empty_note_no_usb)
+                binding.btnOpenAlist.isVisible = true
             }
             allCollections.isEmpty() -> {
                 binding.emptyTitle.setText(R.string.empty_title)
                 binding.emptyNote.setText(R.string.empty_note)
+                binding.btnOpenAlist.isVisible = true
             }
             else -> {
+                // 只是这个分类没内容，去网盘也帮不上忙，把按钮收起来
                 binding.emptyTitle.setText(R.string.empty_title_filter)
                 binding.emptyNote.setText(R.string.empty_note_filter)
+                binding.btnOpenAlist.isVisible = false
             }
         }
     }
@@ -452,6 +490,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val GRID_SPAN = 4
         private const val UNCATEGORIZED = "未分类"
+        // 临时开关：模拟 9 个分类，验证顶栏按钮不被挤掉；验证完置回 false
+        private const val LAYOUT_TEST_MANY_CHIPS = false
         @Volatile private var welcomed = false
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分类条右端渐隐：分类多到需要横向滚动时，让截断处柔和、暗示还能继续往右 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:endColor="#F2080B14"
+        android:startColor="#00080B14"
+        android:type="linear" />
+</shape>

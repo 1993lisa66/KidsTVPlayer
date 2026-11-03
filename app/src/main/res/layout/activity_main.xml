@@ -12,17 +12,21 @@
         android:layout_height="match_parent"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:paddingStart="44dp"
-        android:paddingTop="124dp"
-        android:paddingEnd="44dp"
+        android:paddingStart="40dp"
+        android:paddingTop="104dp"
+        android:paddingEnd="40dp"
         android:paddingBottom="88dp" />
 
+    <!--
+        单行顶栏：左侧分类（宽度受权重限制，超出横向滚动）+ 右侧固定操作按钮。
+        分类再多也只在左半边滚动，永远挤不到右边三个按钮。
+    -->
     <LinearLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="@drawable/bg_header_scrim"
+        android:background="@color/header_solid"
         android:orientation="vertical">
 
         <LinearLayout
@@ -30,15 +34,59 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="44dp"
-            android:paddingTop="24dp"
-            android:paddingEnd="44dp"
+            android:paddingStart="40dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="40dp"
             android:paddingBottom="10dp">
 
-            <View
+            <!-- 分类胶囊：占满按钮之外的剩余宽度，内容超出时在自身范围内横向滚动 -->
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <HorizontalScrollView
+                    android:id="@+id/category_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/category_bar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingEnd="20dp"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <!-- 两端渐隐：位置随滚动状态由代码控制，截断处不显得生硬 -->
+                <View
+                    android:id="@+id/category_fade_left"
+                    android:layout_width="28dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:background="@drawable/bg_fade_left"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/category_fade_right"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:background="@drawable/bg_fade_right"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="14dp"
+                android:background="@color/stroke_card" />
 
             <Button
                 android:id="@+id/btn_refresh"
@@ -46,6 +94,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:drawableStart="@drawable/ic_refresh"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
                 android:text="@string/main_refresh"
                 android:textAllCaps="false" />
 
@@ -54,8 +104,10 @@
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:drawableStart="@drawable/ic_cloud"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
                 android:text="@string/main_alist"
                 android:textAllCaps="false" />
 
@@ -64,28 +116,19 @@
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:drawableStart="@drawable/ic_gear"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
                 android:text="@string/main_parent"
                 android:textAllCaps="false" />
         </LinearLayout>
 
-        <!-- 分类筛选：内容由 MainActivity 按现有分类动态生成 -->
-        <HorizontalScrollView
+        <!-- 栏底收边：海报滚到顶栏下方时柔和淡出 -->
+        <View
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="44dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="44dp"
-            android:paddingBottom="14dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/category_bar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
+            android:layout_height="20dp"
+            android:background="@drawable/bg_fade_down" />
     </LinearLayout>
 
     <!-- 空状态：没插 U 盘 / 库为空时给一个明确的下一步 -->
@@ -94,6 +137,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:layout_marginBottom="12dp"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:visibility="gone">
@@ -124,6 +168,28 @@
             android:text="@string/empty_note"
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
+
+        <!-- 空库时给一个能直接按下去的动作，比让人去右上角找按钮更直接 -->
+        <Button
+            android:id="@+id/btn_open_alist"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/bg_button_primary"
+            android:drawableStart="@drawable/ic_cloud_dark"
+            android:drawablePadding="8dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingLeft="24dp"
+            android:paddingTop="12dp"
+            android:paddingRight="24dp"
+            android:paddingBottom="12dp"
+            android:stateListAnimator="@null"
+            android:text="@string/empty_action_open_alist"
+            android:textAllCaps="false"
+            android:textColor="@color/text_on_accent"
+            android:textSize="16sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <TextView
@@ -131,7 +197,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:layout_marginStart="44dp"
+        android:layout_marginStart="40dp"
         android:layout_marginBottom="26dp"
         android:background="@drawable/bg_status"
         android:drawablePadding="8dp"
@@ -144,10 +210,11 @@
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/hint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="44dp"
+        android:layout_marginEnd="40dp"
         android:layout_marginBottom="26dp"
         android:background="@drawable/bg_status"
         android:paddingStart="16dp"

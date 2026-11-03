@@ -2,6 +2,8 @@
 <resources>
     <!-- 深空蓝底 + 琥珀橙强调的儿童影院配色 -->
     <color name="bg_root">#080B14</color>
+    <!-- 顶栏底色：近乎不透明的底，保证滚上来的海报不会盖住分类 -->
+    <color name="header_solid">#F2080B14</color>
     <color name="bg_root_deep">#05070E</color>
     <color name="bg_card">#151C2E</color>
     <color name="bg_card_focused">#1D2740</color>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 顶栏底部收边：从栏底色渐隐到透明，让滚上来的海报柔和消失 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#00080B14"
+        android:startColor="#F2080B14"
+        android:type="linear" />
+</shape>
