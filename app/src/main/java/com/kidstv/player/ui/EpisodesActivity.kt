@@ -138,7 +138,8 @@ class EpisodesActivity : AppCompatActivity() {
                 Glide.with(binding.poster)
                     .load(File(poster))
                     .centerCrop()
-                    .override(220, 330)
+                    // 和首页海报卡同一比例（16:9），避免同一张封面在两处被裁得不一样
+                    .override(416, 234)
                     .placeholder(R.drawable.bg_poster)
                     .into(binding.poster)
             } else {

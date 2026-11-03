@@ -1,6 +1,5 @@
 package com.kidstv.player.ui
 
-import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,25 +9,48 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.kidstv.player.R
 import com.kidstv.player.data.db.CollectionWithCount
+import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.databinding.ItemCollectionBinding
+import com.kidstv.player.databinding.ItemResumeBinding
+import com.kidstv.player.util.Formats
 import java.io.File
+
+/**
+ * 海报墙的条目：第一张可能是「继续观看」，其余是合集。
+ * 两种卡共用同一套外框与文字排版，只是续播卡多了角标和进度。
+ */
+sealed class HomeItem {
+    data class Resume(val item: ResumeItem) : HomeItem()
+    data class Collection(val item: CollectionWithCount) : HomeItem()
+}
 
 /**
  * 海报墙适配器。焦点放大 + 高亮边框，1.5GB 机型上刻意用固定解码尺寸。
  */
 class CollectionAdapter(
-    private val onClick: (CollectionWithCount) -> Unit
-) : ListAdapter<CollectionWithCount, CollectionAdapter.VH>(DIFF) {
+    private val onCollection: (CollectionWithCount) -> Unit,
+    private val onResume: (ResumeItem) -> Unit
+) : ListAdapter<HomeItem, RecyclerView.ViewHolder>(DIFF) {
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val binding = ItemCollectionBinding.inflate(
-            LayoutInflater.from(parent.context), parent, false
-        )
-        return VH(binding, onClick)
+    override fun getItemViewType(position: Int): Int = when (getItem(position)) {
+        is HomeItem.Resume -> TYPE_RESUME
+        is HomeItem.Collection -> TYPE_COLLECTION
     }
 
-    override fun onBindViewHolder(holder: VH, position: Int) {
-        holder.bind(getItem(position))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == TYPE_RESUME) {
+            ResumeVH(ItemResumeBinding.inflate(inflater, parent, false), onResume)
+        } else {
+            VH(ItemCollectionBinding.inflate(inflater, parent, false), onCollection)
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val entry = getItem(position)) {
+            is HomeItem.Resume -> (holder as ResumeVH).bind(entry.item)
+            is HomeItem.Collection -> (holder as VH).bind(entry.item)
+        }
     }
 
     /**
@@ -45,7 +67,7 @@ class CollectionAdapter(
         focusFirstUntil = System.currentTimeMillis() + timeoutMs
     }
 
-    override fun onViewAttachedToWindow(holder: VH) {
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
         super.onViewAttachedToWindow(holder)
         if (System.currentTimeMillis() > focusFirstUntil) return
         if (holder.bindingAdapterPosition != 0) return
@@ -56,6 +78,7 @@ class CollectionAdapter(
         }
     }
 
+    /** 合集卡：封面 + 标题 + 集数 */
     class VH(
         private val binding: ItemCollectionBinding,
         private val onClick: (CollectionWithCount) -> Unit
@@ -83,22 +106,79 @@ class CollectionAdapter(
             }
 
             binding.root.setOnClickListener { onClick(item) }
+            binding.root.onFocusChangeListener = focusScale(binding.root)
+        }
+    }
 
-            binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                val scale = if (hasFocus) 1.07f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
-                view.elevation = if (hasFocus) 16f else 0f
-                binding.title.ellipsize = TextUtils.TruncateAt.END
+    /** 继续观看卡：和合集卡同款，封面多角标与进度条 */
+    class ResumeVH(
+        private val binding: ItemResumeBinding,
+        private val onClick: (ResumeItem) -> Unit
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(item: ResumeItem) {
+            val context = binding.root.context
+            val media = item.media
+            binding.title.text = media.displayTitle
+
+            val duration = media.durationMs
+            binding.subtitle.text = if (duration > 0) {
+                context.getString(
+                    R.string.resume_time,
+                    Formats.clock(media.positionMs),
+                    Formats.clock(duration)
+                )
+            } else {
+                context.getString(R.string.resume_time_simple, Formats.clock(media.positionMs))
             }
+            binding.progress.progress =
+                if (duration > 0) ((media.positionMs * 100) / duration).toInt().coerceIn(0, 100) else 0
+
+            // 分集封面优先，没有就用合集封面
+            val poster = listOfNotNull(media.posterPath, item.collectionPoster)
+                .firstOrNull { it.isNotBlank() && File(it).exists() }
+            if (poster != null) {
+                Glide.with(binding.poster)
+                    .load(File(poster))
+                    .centerCrop()
+                    .override(400, 224)
+                    .placeholder(R.drawable.bg_poster)
+                    .error(R.drawable.bg_poster)
+                    .into(binding.poster)
+            } else {
+                Glide.with(binding.poster).clear(binding.poster)
+                binding.poster.setImageResource(R.drawable.bg_poster)
+            }
+
+            binding.root.setOnClickListener { onClick(item) }
+            binding.root.onFocusChangeListener = focusScale(binding.root)
         }
     }
 
     companion object {
-        private val DIFF = object : DiffUtil.ItemCallback<CollectionWithCount>() {
-            override fun areItemsTheSame(oldItem: CollectionWithCount, newItem: CollectionWithCount) =
-                oldItem.collection.id == newItem.collection.id
+        private const val TYPE_RESUME = 0
+        private const val TYPE_COLLECTION = 1
 
-            override fun areContentsTheSame(oldItem: CollectionWithCount, newItem: CollectionWithCount) =
+        /** 两种卡同一套聚焦反馈：放大 + 抬升，保证观感一致 */
+        private fun focusScale(view: View): View.OnFocusChangeListener =
+            View.OnFocusChangeListener { v, hasFocus ->
+                val scale = if (hasFocus) 1.07f else 1f
+                v.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
+                v.elevation = if (hasFocus) 16f else 0f
+            }
+
+        private val DIFF = object : DiffUtil.ItemCallback<HomeItem>() {
+            override fun areItemsTheSame(oldItem: HomeItem, newItem: HomeItem): Boolean = when {
+                oldItem is HomeItem.Resume && newItem is HomeItem.Resume ->
+                    oldItem.item.media.id == newItem.item.media.id
+
+                oldItem is HomeItem.Collection && newItem is HomeItem.Collection ->
+                    oldItem.item.collection.id == newItem.item.collection.id
+
+                else -> false
+            }
+
+            override fun areContentsTheSame(oldItem: HomeItem, newItem: HomeItem): Boolean =
                 oldItem == newItem
         }
     }

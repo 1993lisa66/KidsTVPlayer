@@ -219,6 +219,33 @@ interface MediaDao {
     @Query("UPDATE media_item SET positionMs = :positionMs WHERE id = :id")
     suspend fun updatePosition(id: Long, positionMs: Long)
 
+    /**
+     * 存进度的同时记下播放时间：首页「继续观看」靠 lastPlayedAt 找最近一条。
+     * 播放中每 10 秒会刷一次，所以它天然等于「最近这次播放的时间」。
+     */
+    @Query("UPDATE media_item SET positionMs = :positionMs, lastPlayedAt = :at WHERE id = :id")
+    suspend fun updatePositionAt(id: Long, positionMs: Long, at: Long)
+
+    /**
+     * 首页「继续观看」：最近播过、看过一点、但还没看完的那一条。
+     * 跳过「看了不到 5 秒」（误点）和「已经看了 95% 以上」（算看完）的，
+     * 这样卡片点进去总有内容可续。用比例而不是固定秒数，短视频（儿歌）也不会被误判。
+     */
+    @Query(
+        """
+        SELECT m.*, c.title AS collectionTitle, c.posterPath AS collectionPoster
+        FROM media_item m
+        LEFT JOIN collection c ON c.id = m.collectionId
+        WHERE m.offline = 0
+          AND m.lastPlayedAt > 0
+          AND m.positionMs > 5000
+          AND (m.durationMs <= 0 OR m.positionMs < m.durationMs * 95 / 100)
+        ORDER BY m.lastPlayedAt DESC
+        LIMIT 1
+        """
+    )
+    fun observeResume(): Flow<ResumeItem?>
+
     @Query("UPDATE media_item SET durationMs = :durationMs WHERE id = :id")
     suspend fun updateDuration(id: Long, durationMs: Long)
 

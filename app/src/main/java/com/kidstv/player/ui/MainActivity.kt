@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.CollectionWithCount
+import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.databinding.ActivityMainBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scrape.CategoryClassifier
@@ -33,7 +34,10 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val adapter = CollectionAdapter { openCollection(it) }
+    private val adapter = CollectionAdapter(
+        onCollection = { openCollection(it) },
+        onResume = { resumeLastPlayed(it) }
+    )
 
     private var allCollections: List<CollectionWithCount> = emptyList()
     private var collectionCount = 0
@@ -41,6 +45,12 @@ class MainActivity : AppCompatActivity() {
     private var scannedOnce = false
     private var initialFocusDone = false
     private var scrapeProgress = com.kidstv.player.scrape.ScrapeProgress()
+
+    /** 首页「继续观看」当前指向的那一条；null 表示还没播过或已看完 */
+    private var resumeItem: ResumeItem? = null
+
+    /** 当前列表里可见的条目数（含续播卡），空状态判断用 */
+    private var visibleCount = 0
 
     /** null = 全部；[UNCATEGORIZED] = 还没打标的 */
     private var selectedCategory: String? = null
@@ -93,6 +103,7 @@ class MainActivity : AppCompatActivity() {
 
         ensurePermission()
         observeCollections()
+        observeResume()
         observeScanState()
         observeScrapeProgress()
         checkLockOnLaunch()
@@ -212,8 +223,8 @@ class MainActivity : AppCompatActivity() {
                     if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
                         binding.btnAlist.hasFocus() || binding.btnParent.hasFocus()
                     ) {
-                        // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
                         if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
+                            // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
                             binding.btnOpenAlist.requestFocus()
                         } else {
                             focusFirstCard()
@@ -241,6 +252,7 @@ class MainActivity : AppCompatActivity() {
         binding.grid.postDelayed({ if (!userNavigated) focusFirstCard() }, 200)
     }
 
+    /** 首页第一可操作项：列表 position 0（续播卡或第一张海报卡） */
     private fun focusFirstCard() {
         adapter.requestFocusOnFirstItem()
         binding.grid.post {
@@ -272,6 +284,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 「继续观看」：最近播过、看过一点、没看完的那一条。
+     * 它就是列表的第一张卡，所以数据一变直接重排列表即可。
+     */
+    private fun observeResume() {
+        lifecycleScope.launch {
+            ServiceLocator.repository.observeResume().collect { item ->
+                val changed = item?.media?.id != resumeItem?.media?.id
+                resumeItem = item
+                if (changed) applyFilter() else adapter.notifyItemChanged(0)
+            }
+        }
+    }
+
+    /** 点续播卡 = 回到上次停下的位置（PlayerActivity 自己会读 positionMs 续播） */
+    private fun resumeLastPlayed(item: ResumeItem) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_MEDIA_ID, item.media.id)
+        )
     }
 
     /** 分类集合变化时才重建，否则刮削时每次写库都会把焦点抢走 */
@@ -367,7 +401,12 @@ class MainActivity : AppCompatActivity() {
             UNCATEGORIZED -> allCollections.filter { it.collection.category.isNullOrBlank() }
             else -> allCollections.filter { it.collection.category == category }
         }
-        adapter.submitList(filtered)
+        // 续播卡排在列表最前面，只出现在「全部」下；切到具体分类时让位给海报墙
+        val items = mutableListOf<HomeItem>()
+        resumeItem?.takeIf { selectedCategory == null }?.let { items.add(HomeItem.Resume(it)) }
+        filtered.forEach { items.add(HomeItem.Collection(it)) }
+        visibleCount = items.size
+        adapter.submitList(items)
         updateEmpty()
         refreshStatus()
     }
@@ -402,10 +441,10 @@ class MainActivity : AppCompatActivity() {
      */
     private fun updateEmpty() {
         val state = scanState
-        val show = adapter.itemCount == 0 && state !is ScanState.Scanning
+        val show = visibleCount == 0 && state !is ScanState.Scanning
         binding.empty.isVisible = show
         // 列表里没有可选的卡片时，"方向键选择 · OK 进入合集"这句提示反而误导，先藏起来
-        binding.hint.isVisible = adapter.itemCount > 0
+        binding.hint.isVisible = visibleCount > 0
         if (!show) return
         when {
             state is ScanState.NoStorage -> {

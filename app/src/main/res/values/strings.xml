@@ -20,6 +20,12 @@
     <string name="empty_title_no_usb">没有检测到 U 盘</string>
     <string name="empty_note_no_usb">把存了影片的 U 盘插到电视 USB 口，插上后会自动扫描。</string>
     <string name="empty_action_open_alist">打开网盘</string>
+
+    <!-- 首页「继续观看」卡片 -->
+    <string name="resume_kicker">继续观看</string>
+    <string name="resume_kicker_with">继续观看 · %1$s</string>
+    <string name="resume_time">%1$s / %2$s</string>
+    <string name="resume_time_simple">已看 %1$s</string>
     <string name="empty_title_scanning">正在扫描 U 盘…</string>
     <string name="empty_title_filter">这个分类还没有影片</string>
     <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>

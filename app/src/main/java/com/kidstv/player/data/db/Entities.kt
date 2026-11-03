@@ -1,5 +1,6 @@
 package com.kidstv.player.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
@@ -56,6 +57,9 @@ data class MediaItemEntity(
     val height: Int = 0,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    /** 最后一次播放的时间戳；首页「继续观看」按它倒序取最近一条 */
+    @ColumnInfo(defaultValue = "0")
+    val lastPlayedAt: Long = 0L,
     val offline: Boolean = false,
     val scraped: Boolean = false,
     val tmdbId: Long? = null
@@ -69,4 +73,14 @@ data class MediaItemEntity(
 data class CollectionWithCount(
     @Embedded val collection: CollectionEntity,
     val itemCount: Int
+)
+
+/**
+ * 首页「继续观看」：最近播放且没看完的那一条，
+ * 顺带带上所属合集的标题与封面，省得卡片再去查一次。
+ */
+data class ResumeItem(
+    @Embedded val media: MediaItemEntity,
+    val collectionTitle: String? = null,
+    val collectionPoster: String? = null
 )

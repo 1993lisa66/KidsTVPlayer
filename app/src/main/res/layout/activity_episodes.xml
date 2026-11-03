@@ -6,18 +6,22 @@
     android:clipChildren="false"
     android:orientation="vertical">
 
+    <!--
+        封面与首页海报卡同一比例（16:9）。右侧只放标题/元信息/简介，
+        高度正好和封面持平；操作按钮单独一行，避免把这一行撑高、封面吊在角上。
+    -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingStart="44dp"
-        android:paddingTop="28dp"
+        android:paddingTop="24dp"
         android:paddingEnd="44dp">
 
         <ImageView
             android:id="@+id/poster"
-            android:layout_width="120dp"
-            android:layout_height="180dp"
+            android:layout_width="208dp"
+            android:layout_height="117dp"
             android:background="@drawable/bg_poster"
             android:clipToOutline="true"
             android:contentDescription="@null"
@@ -43,64 +47,72 @@
                 style="@style/TextDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="6dp" />
 
             <TextView
                 android:id="@+id/overview"
                 style="@style/TextBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:ellipsize="end"
                 android:maxLines="2" />
-
-            <TextView
-                style="@style/TextDim"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="@string/hint_episodes" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_view"
-                    style="@style/WidgetButtonFocus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/episodes_switch_to_card"
-                    android:textAllCaps="false" />
-
-                <Button
-                    android:id="@+id/btn_cover"
-                    style="@style/WidgetButtonFocus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="@string/episodes_set_cover"
-                    android:textAllCaps="false" />
-
-                <Button
-                    android:id="@+id/btn_rescan"
-                    style="@style/WidgetButtonFocus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="@string/episodes_rescrape"
-                    android:textAllCaps="false" />
-            </LinearLayout>
         </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="44dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="44dp">
+
+        <Button
+            android:id="@+id/btn_view"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/episodes_switch_to_card"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/btn_cover"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="@string/episodes_set_cover"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/btn_rescan"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="@string/episodes_rescrape"
+            android:textAllCaps="false" />
+
+        <TextView
+            style="@style/TextDim"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="20dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="@string/hint_episodes"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/grid"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="14dp"
         android:layout_weight="1"
         android:clipChildren="false"
         android:clipToPadding="false"

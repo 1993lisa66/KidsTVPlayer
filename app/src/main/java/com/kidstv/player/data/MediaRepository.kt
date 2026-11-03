@@ -5,6 +5,7 @@ import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.MediaDao
 import com.kidstv.player.data.db.MediaItemEntity
+import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.scrape.CategoryClassifier
 import kotlinx.coroutines.flow.Flow
 
@@ -18,6 +19,9 @@ class MediaRepository(
 ) {
 
     fun observeCollections(): Flow<List<CollectionWithCount>> = collectionDao.observeAllWithCount()
+
+    /** 首页「继续观看」：最近播放且没看完的一条，没有就是 null */
+    fun observeResume(): Flow<ResumeItem?> = mediaDao.observeResume()
 
     fun observeEpisodes(collectionId: Long): Flow<List<MediaItemEntity>> =
         mediaDao.observeByCollection(collectionId)
@@ -131,8 +135,8 @@ class MediaRepository(
     suspend fun fillCollectionOverview(id: Long, overview: String?) =
         collectionDao.fillOverview(id, overview)
 
-    suspend fun saveProgress(id: Long, positionMs: Long) =
-        mediaDao.updatePosition(id, positionMs)
+    suspend fun saveProgress(id: Long, positionMs: Long, at: Long = System.currentTimeMillis()) =
+        mediaDao.updatePositionAt(id, positionMs, at)
 
     suspend fun saveDuration(id: Long, durationMs: Long) =
         mediaDao.updateDuration(id, durationMs)
