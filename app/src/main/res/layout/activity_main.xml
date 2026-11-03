@@ -10,9 +10,46 @@
         android:layout_height="match_parent"
         android:clipToPadding="false"
         android:paddingStart="40dp"
-        android:paddingTop="40dp"
+        android:paddingTop="112dp"
         android:paddingEnd="40dp"
         android:paddingBottom="80dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@color/bg_root"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="40dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="40dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/app_name"
+            android:textColor="@color/text_primary"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_refresh"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/main_refresh" />
+
+        <Button
+            android:id="@+id/btn_parent"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:text="@string/main_parent" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/empty"

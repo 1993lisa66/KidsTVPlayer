@@ -4,6 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/black"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
     android:keepScreenOn="true">
 
     <androidx.media3.ui.PlayerView
@@ -23,4 +25,54 @@
         android:textColor="@color/text_primary"
         android:textSize="18sp"
         android:visibility="gone" />
+
+    <!-- 常驻倍速角标：只在非 1.0x 时显示，避免遮挡画面 -->
+    <TextView
+        android:id="@+id/speed_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="28dp"
+        android:layout_marginEnd="36dp"
+        android:background="@drawable/bg_osd"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:textColor="@color/accent"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
+    <!-- 操作提示（快进/快退/倍速），2.5 秒后自动隐藏 -->
+    <LinearLayout
+        android:id="@+id/osd"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="56dp"
+        android:background="@drawable/bg_osd"
+        android:orientation="vertical"
+        android:paddingStart="32dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="32dp"
+        android:paddingBottom="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/osd_action"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:textColor="@color/accent"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/osd_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp" />
+    </LinearLayout>
 </FrameLayout>

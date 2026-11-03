@@ -33,6 +33,15 @@ class MediaRepository(
 
     suspend fun needScrape(): List<MediaItemEntity> = mediaDao.needScrape()
 
+    suspend fun collectionMedia(collectionId: Long): List<MediaItemEntity> =
+        mediaDao.byCollection(collectionId)
+
+    suspend fun setMediaPoster(id: Long, posterPath: String?) =
+        mediaDao.updatePoster(id, posterPath)
+
+    /** 强制重刮：全部打回未刮削，再由 ScrapeEngine 重新跑一遍 */
+    suspend fun resetScrape() = mediaDao.resetScrape()
+
     /** 时长/编码还没探测过的条目（扫描阶段跳过探测，由后台补） */
     suspend fun needProbe(): List<MediaItemEntity> = mediaDao.needProbe()
 
@@ -40,11 +49,12 @@ class MediaRepository(
 
     suspend fun markAllOffline() = mediaDao.markAllOffline()
 
-    /** 扫描结果批量入库 */
-    suspend fun saveScanned(items: List<MediaItemEntity>) {
-        if (items.isEmpty()) return
-        mediaDao.upsertAll(items)
-    }
+    /**
+     * 扫描结果入库：新文件插入，老文件只更新文件自身字段（合集归属 / 标题 / 季集 / 大小 / 时间）。
+     * 封面、播放进度、刮削标记一律由刮削流程独占写入，扫描不碰——否则重扫会把刚做好的封面抹掉。
+     * 返回新增条数。
+     */
+    suspend fun saveScanned(items: List<MediaItemEntity>): Int = mediaDao.saveScanned(items)
 
     /**
      * 取或建合集：优先按目录归组，目录为空时按标题（电影系列 / NFO set）。

@@ -4,15 +4,38 @@
 
     <string name="status_scanning">正在扫描 U 盘…</string>
     <string name="status_no_usb">未检测到 U 盘，请插入 U 盘后返回</string>
-    <string name="status_empty">还没有媒体。长按 MENU 键进入家长设置，选择 U 盘目录</string>
+    <string name="status_empty">还没有媒体。点右上角「家长设置」选择 U 盘目录后扫描</string>
     <string name="status_ready">共 %1$d 个合集</string>
 
-    <string name="hint_main">OK 进入合集 · MENU 长按进入家长设置</string>
-    <string name="hint_episodes">OK 播放 · 返回键回海报墙</string>
+    <string name="hint_main">OK 进入合集 · 右上角可进家长设置</string>
+    <string name="hint_episodes">OK 播放 · 长按 OK 设置封面 · 返回键回海报墙</string>
+
+    <string name="main_parent">家长设置</string>
+    <string name="main_refresh">刷新媒体库</string>
 
     <string name="unknown_collection">未分类</string>
     <string name="episode_label">第 %1$d 集</string>
     <string name="season_episode">S%1$02dE%2$02d</string>
+
+    <!-- 合集内视图与封面 -->
+    <string name="episodes_switch_to_card">切换为卡片视图</string>
+    <string name="episodes_switch_to_list">切换为列表视图</string>
+    <string name="episodes_set_cover">设置合集封面</string>
+    <string name="episodes_rescrape">重新刮削本合集</string>
+    <string name="episodes_rescrape_started">已开始重新刮削本合集，封面会陆续出现</string>
+
+    <string name="cover_dialog_title_collection">设置合集封面</string>
+    <string name="cover_dialog_title_episode">设置本集封面</string>
+    <string name="cover_from_frames">从「%1$s」的画面里截取</string>
+    <string name="cover_from_local_images">使用目录里的图片（%1$d 张）</string>
+    <string name="cover_from_current_episode">用这一集已有的封面</string>
+    <string name="cover_pick_frame">选择画面时间点</string>
+    <string name="cover_pick_image">选择图片</string>
+    <string name="cover_saved">封面已保存</string>
+    <string name="cover_failed">封面保存失败，请重试</string>
+    <string name="episode_menu_cover">设置本集封面</string>
+    <string name="episode_menu_set_collection">用本集封面作为合集封面</string>
+    <string name="episode_menu_rescrape">重新刮削本合集</string>
 
     <string name="rest_title">休息时间</string>
     <string name="rest_locked">今天看完了，明天再来</string>
@@ -24,20 +47,48 @@
     <string name="parent_pin_hint">请输入 4 位家长密码</string>
     <string name="parent_pin_wrong">密码错误</string>
     <string name="parent_pin_locked">错误次数过多，请 %1$d 秒后再试</string>
+    <string name="parent_pin_invalid">家长密码需为 4 位数字</string>
     <string name="parent_session">单次观看时长（分钟）</string>
     <string name="parent_daily">每日总时长上限（分钟）</string>
     <string name="parent_cooldown">熄屏后出题冷却（秒）</string>
     <string name="parent_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
+    <string name="parent_extra">答对后续看时长（分钟，0=同单次）</string>
+    <string name="parent_today_usage">今日与本轮使用情况</string>
     <string name="parent_pin">家长密码（4 位数字）</string>
     <string name="parent_tmdb_key">TMDB API Key（可留空）</string>
     <string name="parent_tmdb_proxy">TMDB 代理地址（可留空）</string>
     <string name="parent_media_root">U 盘媒体目录</string>
     <string name="parent_detect">检测 U 盘目录</string>
     <string name="parent_rescan">重新扫描全部媒体</string>
-    <string name="parent_scrape">重新刮削未匹配条目</string>
+    <string name="parent_scrape">刮削未完成条目</string>
+    <string name="parent_rescrape_all">清空封面并重新刮削</string>
+    <string name="parent_rescrape_started">已开始重新刮削全部媒体，进度显示在首页状态栏</string>
+    <string name="parent_verify_key">校验 TMDB Key</string>
+    <string name="parent_key_empty">请先填写 TMDB API Key</string>
+    <string name="parent_key_checking">正在校验 Key…</string>
+    <string name="parent_key_ok">Key 有效，可以开始刮削</string>
+    <string name="parent_key_bad">Key 无效或网络不可达，可尝试填写代理地址</string>
+    <string name="parent_reset_today">重置今日计时</string>
+    <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_save">保存设置</string>
     <string name="parent_saved">已保存</string>
-    <string name="parent_tmdb_empty">未配置 TMDB Key，封面将使用视频缩略图</string>
+    <string name="parent_tmdb_empty">未配置 TMDB Key，封面将使用视频截图</string>
+
+    <string name="pin_hint">用遥控器数字键输入 4 位密码，DEL 删除</string>
+    <string name="pin_hint_default">默认密码 0000，进入后请尽快修改</string>
+    <string name="pin_wrong_attempts">密码错误，还可以试 %1$d 次</string>
+    <string name="pin_locked">密码错误次数过多，已退出家长设置</string>
+
+    <string name="number_hint">数字键输入（%1$d–%2$d），OK 确认，DEL 删除</string>
+    <string name="num_session">单次观看时长（分钟）</string>
+    <string name="num_daily">每日总时长上限（分钟）</string>
+    <string name="num_cooldown">熄屏后出题冷却（秒）</string>
+    <string name="num_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
+    <string name="num_extra">答对后续看时长（分钟，0=同单次）</string>
+    <string name="num_pin">家长密码（4 位数字）</string>
+    <string name="parent_import_key">从 U 盘导入 Key</string>
+    <string name="parent_import_ok">已从 %1$s 导入 Key 与代理地址</string>
+    <string name="parent_import_missing">U 盘根目录没有 tmdb_key.txt（第一行 Key，第二行代理地址）</string>
 
     <string name="notif_channel_name">观看计时</string>
     <string name="notif_title">儿童影院正在计时</string>
@@ -45,4 +96,13 @@
     <string name="notif_rest">已到休息时间</string>
 
     <string name="player_error">无法播放该视频：%1$s</string>
+
+    <string name="player_osd_play">播放</string>
+    <string name="player_osd_pause">暂停</string>
+    <string name="player_osd_forward">快进 %1$d 秒</string>
+    <string name="player_osd_backward">快退 %1$d 秒</string>
+    <string name="player_osd_fast">加速 %1$s</string>
+    <string name="player_osd_slow">慢放 %1$s</string>
+    <string name="player_osd_normal_speed">恢复正常速度</string>
+    <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停</string>
 </resources>

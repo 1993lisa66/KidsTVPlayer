@@ -47,13 +47,15 @@
                     android:layout_height="wrap_content"
                     android:text="@string/parent_session" />
 
-                <EditText
+                <TextView
                     android:id="@+id/session_input"
-                    style="@style/WidgetEditFocus"
+                    style="@style/WidgetButtonFocus"
                     android:layout_width="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:inputType="number" />
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -68,13 +70,15 @@
                     android:layout_height="wrap_content"
                     android:text="@string/parent_daily" />
 
-                <EditText
+                <TextView
                     android:id="@+id/daily_input"
-                    style="@style/WidgetEditFocus"
+                    style="@style/WidgetButtonFocus"
                     android:layout_width="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:inputType="number" />
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -89,13 +93,15 @@
                     android:layout_height="wrap_content"
                     android:text="@string/parent_cooldown" />
 
-                <EditText
+                <TextView
                     android:id="@+id/cooldown_input"
-                    style="@style/WidgetEditFocus"
+                    style="@style/WidgetButtonFocus"
                     android:layout_width="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:inputType="number" />
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -110,13 +116,68 @@
                     android:layout_height="wrap_content"
                     android:text="@string/parent_difficulty" />
 
-                <EditText
+                <TextView
                     android:id="@+id/difficulty_input"
-                    style="@style/WidgetEditFocus"
+                    style="@style/WidgetButtonFocus"
                     android:layout_width="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:inputType="number" />
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/TextBody"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/parent_extra" />
+
+                <TextView
+                    android:id="@+id/extra_input"
+                    style="@style/WidgetButtonFocus"
+                    android:layout_width="160dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="3"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/TextBody"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/parent_today_usage" />
+
+                <TextView
+                    android:id="@+id/usage_value"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_input"
+                    android:padding="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -138,14 +199,15 @@
                     android:layout_height="wrap_content"
                     android:text="@string/parent_pin" />
 
-                <EditText
+                <TextView
                     android:id="@+id/pin_input"
-                    style="@style/WidgetEditFocus"
+                    style="@style/WidgetButtonFocus"
                     android:layout_width="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:inputType="number"
-                    android:maxLength="4" />
+                    android:gravity="center"
+                    android:textColor="@color/accent"
+                    android:textSize="18sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -237,6 +299,38 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
                 android:text="@string/parent_scrape" />
+
+            <Button
+                android:id="@+id/btn_rescrape_all"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="@string/parent_rescrape_all" />
+
+            <Button
+                android:id="@+id/btn_verify"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="@string/parent_verify_key" />
+
+            <Button
+                android:id="@+id/btn_import_key"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="@string/parent_import_key" />
+
+            <Button
+                android:id="@+id/btn_reset"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="@string/parent_reset_today" />
 
             <Button
                 android:id="@+id/btn_save"

@@ -22,12 +22,12 @@ import java.security.MessageDigest
 sealed class ScanState {
     object Idle : ScanState()
     data class Scanning(val scanned: Int) : ScanState()
-    data class Done(val found: Int, val added: Int) : ScanState()
+    data class Done(val found: Int, val added: Int, val skipped: Int = 0) : ScanState()
     object NoStorage : ScanState()
     data class Failed(val message: String) : ScanState()
 }
 
-data class ScanResult(val found: Int, val added: Int)
+data class ScanResult(val found: Int, val added: Int, val skipped: Int = 0)
 
 /**
  * U 盘扫描：枚举配置目录 → 解析文件名 → 探测编码 → 入库。
@@ -45,6 +45,9 @@ class UsbScanner(
     private val _state = MutableStateFlow<ScanState>(ScanState.Idle)
     val state: StateFlow<ScanState> = _state.asStateFlow()
 
+    /** 本次扫描中 readdir 能看到、但 stat 失败（系统层不可达）的条目数 */
+    private var skipped = 0
+
     fun scanAsync() {
         scope.launch {
             runCatching { scan() }
@@ -57,6 +60,7 @@ class UsbScanner(
     private suspend fun doScan(): ScanResult {
         val startedAt = System.currentTimeMillis()
         _state.value = ScanState.Scanning(0)
+        skipped = 0
 
         // 先全部标记离线；本次扫到的文件会在入库时自动置回在线
         repository.markAllOffline()
@@ -77,7 +81,7 @@ class UsbScanner(
 
         suspend fun flush() {
             if (pending.isEmpty()) return
-            repository.saveScanned(pending.toList())
+            added += repository.saveScanned(pending.toList())
             pending.clear()
         }
 
@@ -94,7 +98,6 @@ class UsbScanner(
 
                     pending.add(toEntity(file, parsed, collectionId, existing))
                     found++
-                    if (existing == null) added++
                 }
                 if (pending.size >= BATCH_SIZE) {
                     flush()
@@ -105,14 +108,21 @@ class UsbScanner(
         flush()
 
         repository.cleanupEmptyCollections()
-        _state.value = ScanState.Done(found, added)
-        Log.i(TAG, "扫描完成：共 $found 个视频，新增 $added 个，耗时 ${System.currentTimeMillis() - startedAt}ms")
+        _state.value = ScanState.Done(found, added, skipped)
+        Log.i(
+            TAG,
+            "扫描完成：共 $found 个视频，新增 $added 个，跳过 $skipped 个不可读条目，" +
+                "耗时 ${System.currentTimeMillis() - startedAt}ms"
+        )
+        if (skipped > 0) {
+            Log.w(TAG, "有 $skipped 个文件/目录因名字过长或含特殊字符无法被系统读取，已跳过（不会出现在列表里）")
+        }
 
         // 编码/时长探测要逐个开 MediaExtractor，783 个文件能把扫描拖到一个小时。
         // 改为扫描结束后后台补全，列表先出来，时长稍后自动填上。
         scope.launch { probeMissing() }
 
-        return ScanResult(found, added)
+        return ScanResult(found, added, skipped)
     }
 
     /** 后台补齐扫描阶段跳过的编码/分辨率/时长 */
@@ -167,7 +177,15 @@ class UsbScanner(
                 if (child.name.startsWith(".")) continue
                 if (child.isDirectory) {
                     if (depth < MAX_DEPTH) stack.addLast(child to depth + 1)
-                } else if (StorageLocator.containsVideo(child)) {
+                    continue
+                }
+                if (!child.exists()) {
+                    // readdir 能列出，但 stat 直接 ENOENT：exFAT 上名字过长或含特殊字符的条目
+                    // 在 sdcardfs 层不可解析，读取/解码/播放全都做不了，不能当视频入库
+                    skipped++
+                    continue
+                }
+                if (StorageLocator.containsVideo(child)) {
                     visited++
                     yield(child)
                     if (visited >= MAX_FILES) break

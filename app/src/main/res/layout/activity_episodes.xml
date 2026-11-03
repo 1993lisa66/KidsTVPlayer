@@ -15,8 +15,8 @@
 
         <ImageView
             android:id="@+id/poster"
-            android:layout_width="132dp"
-            android:layout_height="198dp"
+            android:layout_width="110dp"
+            android:layout_height="165dp"
             android:background="@drawable/bg_poster"
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
@@ -50,19 +50,49 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:ellipsize="end"
-                android:maxLines="5" />
+                android:maxLines="2" />
 
             <TextView
                 style="@style/TextDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:text="@string/hint_episodes" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_view"
+                    style="@style/WidgetButtonFocus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/episodes_switch_to_card" />
+
+                <Button
+                    android:id="@+id/btn_cover"
+                    style="@style/WidgetButtonFocus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/episodes_set_cover" />
+
+                <Button
+                    android:id="@+id/btn_rescan"
+                    style="@style/WidgetButtonFocus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/episodes_rescrape" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/list"
+        android:id="@+id/grid"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="16dp"

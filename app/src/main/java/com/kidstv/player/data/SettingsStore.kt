@@ -71,6 +71,15 @@ class SettingsStore(private val context: Context) {
         (p[TMDB_KEY] ?: "").isNotBlank()
     }
 
+    /** 合集内视图样式：0 列表 / 1 卡片 */
+    val episodeViewFlow: Flow<Int> = context.dataStore.data.map { p -> p[EP_VIEW] ?: 0 }
+
+    suspend fun episodeView(): Int = episodeViewFlow.first()
+
+    suspend fun setEpisodeView(mode: Int) {
+        context.dataStore.edit { p -> p[EP_VIEW] = mode.coerceIn(0, 1) }
+    }
+
     suspend fun config(): WatchConfig = configFlow.first()
 
     suspend fun saveConfig(config: WatchConfig) {
@@ -177,6 +186,7 @@ class SettingsStore(private val context: Context) {
         private val PIN_CHANGED = booleanPreferencesKey("pin_changed")
         private val TMDB_KEY = stringPreferencesKey("tmdb_key")
         private val TMDB_PROXY = stringPreferencesKey("tmdb_proxy")
+        private val EP_VIEW = intPreferencesKey("episode_view_mode")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")

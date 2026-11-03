@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -71,6 +72,57 @@ interface MediaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: MediaItemEntity)
 
+    /**
+     * 扫描专用：只插入不存在的行，已存在的返回 -1（被忽略）。
+     *
+     * 不能用 REPLACE 整行覆盖——扫描读到的 posterPath 可能是刮削写库之前的旧值，
+     * 整行写回会把刚生成的封面、播放进度、刮削状态一起抹掉。
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(items: List<MediaItemEntity>): List<Long>
+
+    /** 扫描专用：只刷新文件自身相关字段，不碰封面 / 进度 / 刮削标记 */
+    @Query(
+        """
+        UPDATE media_item
+        SET collectionId = :collectionId, title = :title, season = :season, episode = :episode,
+            fileSize = :fileSize, fileModified = :fileModified, offline = 0
+        WHERE id = :id
+        """
+    )
+    suspend fun updateScannedFields(
+        id: Long,
+        collectionId: Long?,
+        title: String,
+        season: Int?,
+        episode: Int?,
+        fileSize: Long,
+        fileModified: Long
+    )
+
+    /**
+     * 扫描入库的完整动作：新行插入 + 老行只刷新文件字段。
+     * 包在一个事务里，否则 900 个文件就是 900 次独立提交，eMMC 上会明显拖慢扫描。
+     * 返回新增条数（Room 对被 IGNORE 的行返回 -1）。
+     */
+    @Transaction
+    suspend fun saveScanned(items: List<MediaItemEntity>): Int {
+        if (items.isEmpty()) return 0
+        val rowIds = insertIgnore(items)
+        items.forEach { item ->
+            updateScannedFields(
+                id = item.id,
+                collectionId = item.collectionId,
+                title = item.title,
+                season = item.season,
+                episode = item.episode,
+                fileSize = item.fileSize,
+                fileModified = item.fileModified
+            )
+        }
+        return rowIds.count { it != -1L }
+    }
+
     @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0 ORDER BY season ASC, episode ASC, title ASC")
     fun observeByCollection(collectionId: Long): Flow<List<MediaItemEntity>>
 
@@ -83,8 +135,19 @@ interface MediaDao {
     @Query("SELECT * FROM media_item WHERE offline = 0")
     suspend fun allOnline(): List<MediaItemEntity>
 
-    @Query("SELECT * FROM media_item WHERE scraped = 0 OR posterPath IS NULL")
+    /** 只补在线条目，离线（已拔盘）的不再进刮削队列 */
+    @Query("SELECT * FROM media_item WHERE (scraped = 0 OR posterPath IS NULL) AND offline = 0")
     suspend fun needScrape(): List<MediaItemEntity>
+
+    @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0")
+    suspend fun byCollection(collectionId: Long): List<MediaItemEntity>
+
+    @Query("UPDATE media_item SET posterPath = :posterPath WHERE id = :id")
+    suspend fun updatePoster(id: Long, posterPath: String?)
+
+    /** 强制重刮：把所有条目打回未刮削状态 */
+    @Query("UPDATE media_item SET scraped = 0, posterPath = NULL")
+    suspend fun resetScrape()
 
     /** 扫描阶段不探测编码/时长，扫描结束后由后台补齐 */
     @Query("SELECT * FROM media_item WHERE durationMs <= 0 AND offline = 0")

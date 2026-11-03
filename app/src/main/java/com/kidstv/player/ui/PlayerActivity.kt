@@ -3,6 +3,8 @@ package com.kidstv.player.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import androidx.appcompat.app.AppCompatActivity
@@ -13,9 +15,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
+import com.kidstv.player.util.Formats
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import com.kidstv.player.watch.WatchTimerService
@@ -38,6 +42,16 @@ class PlayerActivity : AppCompatActivity() {
     private var savedPosition = 0L
     private var progressJob: Job? = null
     private var wasResting = false
+
+    /** 播放速度档位：慢放 + 常速 + 加速 */
+    private var speedIndex = DEFAULT_SPEED_INDEX
+    private val speed: Float get() = SPEEDS[speedIndex]
+
+    private val osdHandler = Handler(Looper.getMainLooper())
+    private val hideOsd = Runnable {
+        binding.osd.isVisible = false
+        binding.speedBadge.isVisible = speed != 1f
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,7 +166,9 @@ class PlayerActivity : AppCompatActivity() {
 
         exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), positionMs.coerceAtLeast(0L))
         exo.prepare()
+        exo.setPlaybackSpeed(speed)
         exo.playWhenReady = true
+        updateSpeedBadge()
     }
 
     private fun observeRestState() {
@@ -219,15 +235,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    player?.let {
-                        it.playWhenReady = !it.playWhenReady
-                        WatchController.setPlaying(it.playWhenReady)
-                    }
-                }
+                if (down) togglePlay()
                 return true
             }
 
@@ -242,8 +254,118 @@ class PlayerActivity : AppCompatActivity() {
                 WatchController.setPlaying(false)
                 return true
             }
+
+            // 快进 / 快退：单击 10 秒，连按加长到 30 秒、1 分钟
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                if (down) seekBy(seekStep(event.repeatCount))
+                return true
+            }
+
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (down) seekBy(-seekStep(event.repeatCount))
+                return true
+            }
+
+            // 上 / 下切换播放速度
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (down) changeSpeed(1)
+                return true
+            }
+
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down) changeSpeed(-1)
+                return true
+            }
+
+            KeyEvent.KEYCODE_MENU -> {
+                if (down) showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun togglePlay() {
+        val exo = player ?: return
+        exo.playWhenReady = !exo.playWhenReady
+        WatchController.setPlaying(exo.playWhenReady)
+        showOsd(
+            if (exo.playWhenReady) getString(R.string.player_osd_play)
+            else getString(R.string.player_osd_pause),
+            currentTimeLabel(),
+            1500
+        )
+    }
+
+    /** 按住不放时逐步加长步长，避免 20 分钟的视频要按上百次 */
+    private fun seekStep(repeatCount: Int): Long = when {
+        repeatCount >= 8 -> 60_000L
+        repeatCount >= 3 -> 30_000L
+        else -> 10_000L
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val exo = player ?: return
+        val duration = exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = (exo.currentPosition + deltaMs).coerceIn(0L, duration)
+        exo.seekTo(target)
+        // 快进后立刻刷新进度，避免退出时存的是旧位置
+        savedPosition = target
+        val action = if (deltaMs >= 0) {
+            getString(R.string.player_osd_forward, deltaMs / 1000)
+        } else {
+            getString(R.string.player_osd_backward, -deltaMs / 1000)
+        }
+        showOsd(action, currentTimeLabel(), 1600)
+    }
+
+    private fun changeSpeed(direction: Int) {
+        speedIndex = (speedIndex + direction).coerceIn(0, SPEEDS.size - 1)
+        player?.setPlaybackSpeed(speed)
+        updateSpeedBadge()
+        val action = if (speed < 1f) {
+            getString(R.string.player_osd_slow, formatSpeed(speed))
+        } else if (speed > 1f) {
+            getString(R.string.player_osd_fast, formatSpeed(speed))
+        } else {
+            getString(R.string.player_osd_normal_speed)
+        }
+        showOsd(action, currentTimeLabel(), 1600)
+    }
+
+    private fun formatSpeed(value: Float): String {
+        val text = if (value == value.toInt().toFloat()) {
+            value.toInt().toString()
+        } else {
+            value.toString()
+        }
+        return "${text}x"
+    }
+
+    private fun currentTimeLabel(): String {
+        val exo = player
+        val position = exo?.currentPosition ?: savedPosition
+        val duration = exo?.duration?.takeIf { it > 0L } ?: item?.durationMs ?: 0L
+        return if (duration > 0L) {
+            "${Formats.clock(position)} / ${Formats.clock(duration)}"
+        } else {
+            Formats.clock(position)
+        }
+    }
+
+    private fun updateSpeedBadge() {
+        binding.speedBadge.isVisible = speed != 1f
+        binding.speedBadge.text = formatSpeed(speed)
+    }
+
+    private fun showOsd(action: String, time: String, durationMs: Long) {
+        binding.osdAction.text = action
+        binding.osdTime.text = time
+        binding.osd.isVisible = true
+        osdHandler.removeCallbacks(hideOsd)
+        osdHandler.postDelayed(hideOsd, durationMs)
     }
 
     override fun onStop() {
@@ -258,6 +380,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         progressJob?.cancel()
+        osdHandler.removeCallbacks(hideOsd)
         releasePlayer()
         super.onDestroy()
     }
@@ -274,5 +397,9 @@ class PlayerActivity : AppCompatActivity() {
     companion object {
         const val TAG = "KidsTV"
         const val EXTRA_MEDIA_ID = "extra_media_id"
+
+        /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
+        private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        private const val DEFAULT_SPEED_INDEX = 2
     }
 }

@@ -11,17 +11,19 @@ import com.kidstv.player.databinding.ItemEpisodeBinding
 import com.kidstv.player.util.Formats
 
 /**
- * 集数列表。显示季集号、标题、已看进度。
+ * 集数列表样式。显示季集号、标题、已看进度。
+ * 长按 OK 可设置单集封面 / 设为合集封面。
  */
 class EpisodeAdapter(
-    private val onClick: (MediaItemEntity) -> Unit
+    private val onClick: (MediaItemEntity) -> Unit,
+    private val onLongClick: (MediaItemEntity) -> Unit
 ) : ListAdapter<MediaItemEntity, EpisodeAdapter.VH>(DIFF) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemEpisodeBinding.inflate(
             LayoutInflater.from(parent.context), parent, false
         )
-        return VH(binding, onClick)
+        return VH(binding, onClick, onLongClick)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
@@ -30,7 +32,8 @@ class EpisodeAdapter(
 
     class VH(
         private val binding: ItemEpisodeBinding,
-        private val onClick: (MediaItemEntity) -> Unit
+        private val onClick: (MediaItemEntity) -> Unit,
+        private val onLongClick: (MediaItemEntity) -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: MediaItemEntity, position: Int) {
@@ -47,6 +50,10 @@ class EpisodeAdapter(
             }
 
             binding.root.setOnClickListener { onClick(item) }
+            binding.root.setOnLongClickListener {
+                onLongClick(item)
+                true
+            }
             binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
                 view.animate().scaleX(if (hasFocus) 1.02f else 1f)
                     .scaleY(if (hasFocus) 1.02f else 1f)
