@@ -1,0 +1,45 @@
+package com.kidstv.player
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import com.kidstv.player.core.ServiceLocator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * 应用入口。目标机 1.5GB 内存，因此不做任何预热式初始化，
+ * 数据库 / 刮削器全部懒加载（见 ServiceLocator）。
+ */
+class KidsTvApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        ServiceLocator.init(this)
+        createNotificationChannel()
+
+        // 启动时修正跨天计数（若上次运行是昨天，今日累计清零）
+        ServiceLocator.appScope.launch(Dispatchers.IO) {
+            runCatching { ServiceLocator.settings.rolloverIfNeeded() }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_TIMER,
+                getString(R.string.notif_channel_name),
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setShowBadge(false)
+                enableVibration(false)
+            }
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_TIMER = "watch_timer"
+    }
+}

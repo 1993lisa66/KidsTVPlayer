@@ -1,0 +1,246 @@
+package com.kidstv.player.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.db.MediaItemEntity
+import com.kidstv.player.databinding.ActivityPlayerBinding
+import com.kidstv.player.watch.RestReason
+import com.kidstv.player.watch.WatchController
+import com.kidstv.player.watch.WatchTimerService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * 播放页：Media3 播放 + 计时服务联动 + 进度记忆。
+ * 休息时释放解码器（省内存），解锁后从原位置续播。
+ */
+class PlayerActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityPlayerBinding
+    private var player: ExoPlayer? = null
+    private var item: MediaItemEntity? = null
+    private var savedPosition = 0L
+    private var progressJob: Job? = null
+    private var wasResting = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityPlayerBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
+        if (mediaId == 0L) {
+            finish()
+            return
+        }
+
+        lifecycleScope.launch {
+            val settings = ServiceLocator.settings
+            val counters = settings.rolloverIfNeeded()
+            val config = settings.config()
+            WatchController.applyConfig(config, counters)
+
+            val media = ServiceLocator.repository.media(mediaId)
+            if (media == null) {
+                finish()
+                return@launch
+            }
+            item = media
+            savedPosition = media.positionMs
+
+            // 已处于休息状态时不再起播，直接回到遮罩
+            val activeRest = WatchController.state.value.restReason
+            if (activeRest != null) {
+                launchRest(activeRest)
+                return@launch
+            }
+
+            if (isLocked(config.dailyEnabled, config.dailySec, counters.dailyTotalSec, counters.dailyBonusMinutes)) {
+                launchRest(RestReason.DAILY_LIMIT)
+                return@launch
+            }
+
+            startWatchService()
+            playFrom(savedPosition)
+            observeRestState()
+            startProgressSaver()
+        }
+    }
+
+    private fun isLocked(enabled: Boolean, dailySec: Long, usedSec: Long, bonusMinutes: Int): Boolean =
+        enabled && usedSec >= dailySec + bonusMinutes * 60L
+
+    private fun startWatchService() {
+        WatchTimerService.start(this)
+        WatchController.setPlaying(true)
+    }
+
+    private fun playFrom(positionMs: Long) {
+        val media = item ?: return
+        val file = File(media.filePath)
+        if (!file.exists()) {
+            showError("文件不存在，请检查 U 盘是否插好")
+            return
+        }
+
+        releasePlayer()
+
+        val exo = ExoPlayer.Builder(this).build()
+        player = exo
+        binding.playerView.player = exo
+        binding.error.isVisible = false
+
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        val duration = exo.duration
+                        if (duration > 0) {
+                            ServiceLocator.appScope.launch(Dispatchers.IO) {
+                                ServiceLocator.repository.saveDuration(media.id, duration)
+                            }
+                        }
+                    }
+
+                    Player.STATE_ENDED -> {
+                        savePosition()
+                        finish()
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                showError(error.message ?: "播放失败，可能是格式不受支持")
+            }
+        })
+
+        exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), positionMs.coerceAtLeast(0L))
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    private fun observeRestState() {
+        lifecycleScope.launch {
+            WatchController.state.collect { state ->
+                val resting = state.restReason != null
+                when {
+                    resting && !wasResting -> {
+                        wasResting = true
+                        savePosition()
+                        releasePlayer()
+                        WatchController.setPlaying(false)
+                    }
+
+                    !resting && wasResting -> {
+                        wasResting = false
+                        startWatchService()
+                        playFrom(savedPosition)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startProgressSaver() {
+        progressJob?.cancel()
+        progressJob = lifecycleScope.launch {
+            while (isActive) {
+                delay(10_000)
+                if (player?.isPlaying == true) savePosition()
+            }
+        }
+    }
+
+    private fun savePosition() {
+        val media = item ?: return
+        val position = player?.currentPosition ?: savedPosition
+        savedPosition = position
+        ServiceLocator.appScope.launch(Dispatchers.IO) {
+            ServiceLocator.repository.saveProgress(media.id, position)
+        }
+    }
+
+    private fun releasePlayer() {
+        player?.let {
+            it.playWhenReady = false
+            it.release()
+        }
+        player = null
+        binding.playerView.player = null
+    }
+
+    private fun showError(message: String) {
+        binding.error.text = getString(com.kidstv.player.R.string.player_error, message)
+        binding.error.isVisible = true
+    }
+
+    private fun launchRest(reason: RestReason) {
+        startActivity(
+            Intent(this, RestOverlayActivity::class.java)
+                .putExtra(RestOverlayActivity.EXTRA_REASON, reason.name)
+        )
+        finish()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    player?.let {
+                        it.playWhenReady = !it.playWhenReady
+                        WatchController.setPlaying(it.playWhenReady)
+                    }
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                player?.play()
+                WatchController.setPlaying(true)
+                return true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                player?.pause()
+                WatchController.setPlaying(false)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        savePosition()
+        if (!isChangingConfigurations) {
+            releasePlayer()
+            WatchController.setPlaying(false)
+            WatchTimerService.stopIfIdle(this)
+        }
+    }
+
+    override fun onDestroy() {
+        progressJob?.cancel()
+        releasePlayer()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_MEDIA_ID = "extra_media_id"
+    }
+}

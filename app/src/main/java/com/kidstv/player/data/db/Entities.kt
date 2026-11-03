@@ -1,0 +1,67 @@
+package com.kidstv.player.data.db
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * 合集：一个目录 / 一个剧集 / 一个电影系列。
+ */
+@Entity(
+    tableName = "collection",
+    indices = [Index(value = ["dirPath"], unique = false)]
+)
+data class CollectionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val posterPath: String? = null,
+    val overview: String? = null,
+    /** 同目录归组依据；电影系列可为空 */
+    val dirPath: String? = null,
+    val sortOrder: Int = 0
+)
+
+/**
+ * 单个媒体文件（一集或一部电影）。
+ * id 由「路径 + 大小 + 修改时间」哈希得到，U 盘重插后可命中同一记录。
+ */
+@Entity(
+    tableName = "media_item",
+    indices = [
+        Index(value = ["collectionId"]),
+        Index(value = ["filePath"], unique = true)
+    ]
+)
+data class MediaItemEntity(
+    @PrimaryKey val id: Long,
+    val collectionId: Long?,
+    val title: String,
+    val year: String? = null,
+    val overview: String? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val filePath: String,
+    val fileSize: Long = 0L,
+    val fileModified: Long = 0L,
+    /** 本地海报文件绝对路径（NFO 同目录图片 / TMDB 下载 / 首帧截图） */
+    val posterPath: String? = null,
+    val codec: String? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val offline: Boolean = false,
+    val scraped: Boolean = false,
+    val tmdbId: Long? = null
+) {
+    /** 列表里显示的名字：优先 TMDB/NFO 标题 */
+    val displayTitle: String
+        get() = title.ifBlank { filePath.substringAfterLast('/') }
+}
+
+/** 合集 + 条目数，供海报墙使用 */
+data class CollectionWithCount(
+    @Embedded val collection: CollectionEntity,
+    val itemCount: Int
+)

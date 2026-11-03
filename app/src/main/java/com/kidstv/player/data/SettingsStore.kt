@@ -1,0 +1,185 @@
+package com.kidstv.player.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kids_tv_settings")
+
+/** 家长可配的观看时长策略 */
+data class WatchConfig(
+    val sessionMinutes: Int = 30,
+    val dailyMinutes: Int = 90,
+    val dailyEnabled: Boolean = true,
+    val cooldownSec: Int = 0,
+    /** 1 简单 / 2 中等 / 3 困难 */
+    val difficulty: Int = 2,
+    /** 答对后续看分钟数，0 表示与 sessionMinutes 相同 */
+    val extraMinutes: Int = 0
+) {
+    val sessionSec: Long get() = sessionMinutes.coerceAtLeast(1) * 60L
+    val dailySec: Long get() = dailyMinutes.coerceAtLeast(1) * 60L
+    val rewardSec: Long
+        get() = (if (extraMinutes > 0) extraMinutes else sessionMinutes).coerceAtLeast(1) * 60L
+}
+
+/** 双闸门计数器 */
+data class Counters(
+    val accumulatedSec: Long = 0L,
+    val dailyTotalSec: Long = 0L,
+    val dayKey: String = "",
+    val dailyBonusMinutes: Int = 0
+)
+
+data class TmdbConfig(
+    val apiKey: String = "",
+    val proxyBase: String = ""
+) {
+    val enabled: Boolean get() = apiKey.isNotBlank()
+}
+
+class SettingsStore(private val context: Context) {
+
+    val configFlow: Flow<WatchConfig> = context.dataStore.data.map { p ->
+        WatchConfig(
+            sessionMinutes = p[SESSION_MIN] ?: 30,
+            dailyMinutes = p[DAILY_MIN] ?: 90,
+            dailyEnabled = p[DAILY_ENABLED] ?: true,
+            cooldownSec = p[COOLDOWN] ?: 0,
+            difficulty = p[DIFFICULTY] ?: 2,
+            extraMinutes = p[EXTRA_MIN] ?: 0
+        )
+    }
+
+    val rootsFlow: Flow<List<String>> = context.dataStore.data.map { p ->
+        (p[ROOTS] ?: emptySet()).sorted()
+    }
+
+    val tmdbNoteFlow: Flow<Boolean> = context.dataStore.data.map { p ->
+        (p[TMDB_KEY] ?: "").isNotBlank()
+    }
+
+    suspend fun config(): WatchConfig = configFlow.first()
+
+    suspend fun saveConfig(config: WatchConfig) {
+        context.dataStore.edit { p ->
+            p[SESSION_MIN] = config.sessionMinutes.coerceIn(1, 240)
+            p[DAILY_MIN] = config.dailyMinutes.coerceIn(1, 480)
+            p[DAILY_ENABLED] = config.dailyEnabled
+            p[COOLDOWN] = config.cooldownSec.coerceIn(0, 600)
+            p[DIFFICULTY] = config.difficulty.coerceIn(1, 3)
+            p[EXTRA_MIN] = config.extraMinutes.coerceIn(0, 120)
+        }
+    }
+
+    suspend fun roots(): List<String> = rootsFlow.first()
+
+    suspend fun setRoots(roots: List<String>) {
+        context.dataStore.edit { p ->
+            p[ROOTS] = roots.map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() }.toSet()
+        }
+    }
+
+    suspend fun addRoot(root: String) {
+        val current = roots().toMutableSet()
+        current.add(root.trim().trimEnd('/'))
+        setRoots(current.toList())
+    }
+
+    suspend fun pin(): String = context.dataStore.data.first()[PIN] ?: DEFAULT_PIN
+
+    suspend fun setPin(pin: String) {
+        context.dataStore.edit { p ->
+            p[PIN] = pin
+            p[PIN_CHANGED] = true
+        }
+    }
+
+    suspend fun pinChanged(): Boolean = context.dataStore.data.first()[PIN_CHANGED] ?: false
+
+    suspend fun tmdb(): TmdbConfig {
+        val p = context.dataStore.data.first()
+        return TmdbConfig(
+            apiKey = p[TMDB_KEY] ?: "",
+            proxyBase = p[TMDB_PROXY] ?: ""
+        )
+    }
+
+    suspend fun saveTmdb(apiKey: String, proxyBase: String) {
+        context.dataStore.edit { p ->
+            p[TMDB_KEY] = apiKey.trim()
+            p[TMDB_PROXY] = proxyBase.trim().trimEnd('/')
+        }
+    }
+
+    suspend fun counters(): Counters {
+        val p = context.dataStore.data.first()
+        return Counters(
+            accumulatedSec = p[ACC_SEC] ?: 0L,
+            dailyTotalSec = p[DAILY_SEC] ?: 0L,
+            dayKey = p[DAY_KEY] ?: "",
+            dailyBonusMinutes = p[DAILY_BONUS] ?: 0
+        )
+    }
+
+    suspend fun saveCounters(counters: Counters) {
+        context.dataStore.edit { p ->
+            p[ACC_SEC] = counters.accumulatedSec
+            p[DAILY_SEC] = counters.dailyTotalSec
+            p[DAY_KEY] = counters.dayKey
+            p[DAILY_BONUS] = counters.dailyBonusMinutes
+        }
+    }
+
+    /** 跨天把今日累计清零（保留本轮累计，避免重启就白拿一轮） */
+    suspend fun rolloverIfNeeded(): Counters {
+        val today = todayKey()
+        val c = counters()
+        if (c.dayKey != today) {
+            val fixed = c.copy(dayKey = today, dailyTotalSec = 0L, dailyBonusMinutes = 0)
+            saveCounters(fixed)
+            return fixed
+        }
+        return c
+    }
+
+    suspend fun resetSession() {
+        val c = counters()
+        saveCounters(c.copy(accumulatedSec = 0L))
+    }
+
+    fun todayKey(): String = LocalDate.now().format(DAY_FORMAT)
+
+    companion object {
+        const val DEFAULT_PIN = "0000"
+        private val DAY_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+        private val ROOTS = stringSetPreferencesKey("media_roots")
+        private val SESSION_MIN = intPreferencesKey("session_minutes")
+        private val DAILY_MIN = intPreferencesKey("daily_minutes")
+        private val DAILY_ENABLED = booleanPreferencesKey("daily_enabled")
+        private val COOLDOWN = intPreferencesKey("cooldown_sec")
+        private val DIFFICULTY = intPreferencesKey("difficulty")
+        private val EXTRA_MIN = intPreferencesKey("extra_minutes")
+        private val PIN = stringPreferencesKey("parent_pin")
+        private val PIN_CHANGED = booleanPreferencesKey("pin_changed")
+        private val TMDB_KEY = stringPreferencesKey("tmdb_key")
+        private val TMDB_PROXY = stringPreferencesKey("tmdb_proxy")
+        private val ACC_SEC = longPreferencesKey("accumulated_sec")
+        private val DAILY_SEC = longPreferencesKey("daily_total_sec")
+        private val DAY_KEY = stringPreferencesKey("day_key")
+        private val DAILY_BONUS = intPreferencesKey("daily_bonus_minutes")
+    }
+}

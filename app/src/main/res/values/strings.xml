@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">儿童影院</string>
+
+    <string name="status_scanning">正在扫描 U 盘…</string>
+    <string name="status_no_usb">未检测到 U 盘，请插入 U 盘后返回</string>
+    <string name="status_empty">还没有媒体。长按 MENU 键进入家长设置，选择 U 盘目录</string>
+    <string name="status_ready">共 %1$d 个合集</string>
+
+    <string name="hint_main">OK 进入合集 · MENU 长按进入家长设置</string>
+    <string name="hint_episodes">OK 播放 · 返回键回海报墙</string>
+
+    <string name="unknown_collection">未分类</string>
+    <string name="episode_label">第 %1$d 集</string>
+    <string name="season_episode">S%1$02dE%2$02d</string>
+
+    <string name="rest_title">休息时间</string>
+    <string name="rest_locked">今天看完了，明天再来</string>
+    <string name="math_hint">用遥控器数字键输入答案，按 OK 确认</string>
+    <string name="math_wrong">再想想，答错要等一下哦</string>
+    <string name="math_cooldown">请等待 %1$d 秒</string>
+
+    <string name="parent_title">家长设置</string>
+    <string name="parent_pin_hint">请输入 4 位家长密码</string>
+    <string name="parent_pin_wrong">密码错误</string>
+    <string name="parent_pin_locked">错误次数过多，请 %1$d 秒后再试</string>
+    <string name="parent_session">单次观看时长（分钟）</string>
+    <string name="parent_daily">每日总时长上限（分钟）</string>
+    <string name="parent_cooldown">熄屏后出题冷却（秒）</string>
+    <string name="parent_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
+    <string name="parent_pin">家长密码（4 位数字）</string>
+    <string name="parent_tmdb_key">TMDB API Key（可留空）</string>
+    <string name="parent_tmdb_proxy">TMDB 代理地址（可留空）</string>
+    <string name="parent_media_root">U 盘媒体目录</string>
+    <string name="parent_detect">检测 U 盘目录</string>
+    <string name="parent_rescan">重新扫描全部媒体</string>
+    <string name="parent_scrape">重新刮削未匹配条目</string>
+    <string name="parent_save">保存设置</string>
+    <string name="parent_saved">已保存</string>
+    <string name="parent_tmdb_empty">未配置 TMDB Key，封面将使用视频缩略图</string>
+
+    <string name="notif_channel_name">观看计时</string>
+    <string name="notif_title">儿童影院正在计时</string>
+    <string name="notif_text">今日已看 %1$s</string>
+    <string name="notif_rest">已到休息时间</string>
+
+    <string name="player_error">无法播放该视频：%1$s</string>
+</resources>
