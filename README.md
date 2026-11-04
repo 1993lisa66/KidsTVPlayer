@@ -121,9 +121,25 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 | 访问码 | 首次启动生成 4~6 位数字，显示在电视设置页；网页端首次输入后记住 |
 | 可改 | 观看时长 / 每日上限 / 冷却 / 难度 / 额外时长、TMDB Key 与代理、家长 PIN、媒体目录、每个合集的分类、Alist 地址与账号 |
 | 可点 | 重新扫描、刮削未完成、清空封面重刮、重新分类、重置今日计时、更换访问码、校验 TMDB Key、浏览 Alist 目录 |
+| 文件管理 | 浏览电视上的存储、上传视频/封面、新建文件夹、改名、移动、删除，改完一键重扫（见下节） |
 | 状态 | 扫描进度、刮削进度、今日/本轮用量、全部合集与集数 |
 
 网页端每 4 秒轮询一次状态；正在输入的输入框不会被轮询覆盖。访问码只对 `/api/*` 生效（页面本身是登录页）。
+
+#### 文件管理（不用拔 U 盘）
+
+电视的遥控器改不了文件名、也没法新建目录，所以整理素材这件事搬到了网页端：
+
+| 操作 | 说明 |
+|---|---|
+| 浏览 | 根下拉里是「内部存储」+ 家长配置的媒体目录 + 系统探到的挂载点；点文件夹进入，`↑ 上一级` 返回 |
+| 上传 | 一次可多选，走 `PUT` 原始字节流（不是 multipart），服务端按 `Content-Length` 边读边写盘，几百 MB 不进内存；同名不覆盖，自动变成 `xxx (1).mp4` |
+| 新建 / 改名 / 移动 / 删除 | 移动可跨分区（`renameTo` 失败时退化为复制+删源，目录跨分区会明确拒绝，避免半途失败留下残缺目录） |
+| 重扫 | 改完点「重扫媒体库」，首页立刻出现新片子；上传完的 toast 也会提醒 |
+
+安全边界：所有路径都过 `FileManager.resolve()` 的沙箱校验，只能落在上面那几类根目录之下。`../` 穿越、`/data/data`、删根目录、`../evil` 这类文件名都会被拒绝（已在真机逐条验证）。
+
+> **Android 9 的坑**：`/sdcard` 是符号链接，`/storage/emulated/0` 才是实体，所有路径统一走 `canonicalFile` 再比较，否则同一条路径会因为写法不同绕过校验。另一点是不要用 `File.canWrite()` 判断可写——scoped storage 下它经常返回 true 但写失败，这里是真的在目录里建一个临时文件来探测。
 
 ### 遥控器操作总览
 
@@ -256,7 +272,8 @@ app/src/main/java/com/kidstv/player/
 │   ├── CategoryClassifier.kt    兜底关键词分类 + 分类条排列顺序
 │   └── ScrapeEngine.kt          合集封面（目录 > TMDB）→ 截帧 兜底
 ├── web/
-│   └── LanServer.kt             纯 ServerSocket 手写 HTTP/1.1 局域网控制台（无新依赖）
+│   ├── LanServer.kt             纯 ServerSocket 手写 HTTP/1.1 局域网控制台（无新依赖）
+│   └── FileManager.kt           网页端文件管理：沙箱校验 + 列目录/上传/改名/移动/删除
 ├── watch/
 │   ├── WatchController.kt       双闸门状态机
 │   ├── WatchTimerService.kt     前台计时 + Watchdog
@@ -470,3 +487,37 @@ app/src/main/res/mipmap-*/             ic_launcher（猫咪头像，各密度）
 3. **`$RECYCLE.BIN` 被当成分类**。U 盘插过 Windows 会带出 `$RVYPB7U.xxx` 这类回收站目录，里面的视频会生成一个 `$RVYPB7U.Xeon晚生` 分类。`LibraryLayout.isJunkDir()` 统一过滤 `$` / `@` / `.` 开头与 `System Volume Information`、`lost+found`、`LOST.DIR`、`Recycler` 等系统目录，扫描和重新分类两处都生效。
 
 真机验证（U 盘 1674 个视频 / 89 个合集 / 8 个分类）：分类条不再出现 `$` 开头的垃圾分类；合集页列表上下滚动时按钮行始终完整可读，列表被整齐裁在按钮行下方；刮削进行中首页无闪烁。
+
+### 第八轮迭代（网页端文件管理 / 方案 A）
+
+原本讨论过把 alist 塞进 APK 做文件管理，最后否掉了：官方 `alist-android-arm` 会让 APK 胖 25MB+、常驻 40~80MB 内存，还得自己写子进程守护和开机自启；而电视上真正需要的只是「往媒体目录塞片子、整理下目录名」。所以按方案 A 在现有 `:8900` 面板里加了一个「文件管理」卡片，进程内实现，APK 体积不变。
+
+**接口**（都在 `/api/file/*`，沿用 `X-Code` 鉴权）
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/file/roots` | 可浏览的根：内部存储 + 家长配置的媒体目录 + 系统挂载点，带 `writable` 探测结果 |
+| `GET /api/file/list?path=` | 列目录，目录在前、文件名按自然序（第2集排在第10集前） |
+| `POST /api/file/mkdir` | `dir` + `name` |
+| `POST /api/file/rename` | `path` + `name` |
+| `POST /api/file/move` | `path` + `to`（目标目录） |
+| `POST /api/file/delete` | `path`，目录递归删，返回删除项数 |
+| `PUT /api/file/upload?dir=&name=` | 请求体 = 文件原始字节 |
+
+**几个实现取舍**
+
+1. **上传不用 multipart**。`LanServer` 本来就是手写的极简 HTTP，加 multipart 解析要处理 boundary、字段顺序、编码，纯属自找麻烦。改成前端 `xhr.send(file)` 发 PUT，服务端拿 `Content-Length` 边读边写。为此 `readRequest` 改成「超过 64KB 的 body 不解析成表单、原样留在 socket 里」，上传接口自己流式消费。同时把这类请求的 `soTimeout` 从 15s 放宽到 300s（大文件慢速上传时读阻塞会超过 15 秒）。
+2. **同名不覆盖**，自动 `xxx (1).mp4`。批量传分集时很容易有两个同名文件，覆盖是不可逆的。
+3. **可写性用探针判断**。`File.canWrite()` 在 scoped storage 下经常返回 true 但实际写失败，所以真在目录里建一个临时文件试一次，失败就在网页端把写操作按钮整个不渲染，只留浏览。
+4. **跨分区移动**：`renameTo` 跨文件系统必失败，退化成复制+删源并回写 `copied: true`；但**目录不做这个退化**——递归复制几千个文件中途失败会留下一个残缺目录，比直接报错更糟。
+5. **沙箱**：所有路径 `canonicalFile` 后必须落在某个允许的根之下。`/sdcard` 是符号链接、`/storage/emulated/0` 才是实体，不统一 canonical 会让同一条路径因写法不同绕过校验。
+6. `WRITE_EXTERNAL_STORAGE` 补进 Manifest（targetSdk 28 = legacy storage，这一个权限就够），`MainActivity` 的权限请求从 `RequestPermission` 改成 `RequestMultiplePermissions`，读写一起申请；写权限被拒不影响扫描，只是网页端变成只读。
+
+**真机验证（MiTV，`/storage/6AE0-989D` 与 `/storage/emulated/0`）**
+
+- 根探测：内部存储 `writable=true`；**U 盘也 `writable=true`**（这台固件的 sdcardfs 放开了二次挂载卷的写权限，不用 WRITE_MEDIA_STORAGE）
+- 上传 5MB → 电视端 `md5sum` 与本地完全一致；20MB 走 adb forward 用时 2.7s（约 7.4MB/s）
+- 中文文件名（`07_测试上传.mp4`）正确落盘、正确回显
+- 改名、跨目录移动、递归删除目录（3~4 项）全部正常，删完 `ls` 确认已消失
+- 越界与非法输入逐条拒绝：`/data/data/com.kidstv.player` → 「目录不在允许范围内」；`/storage/6AE0-989D/../../data` → 同样拒绝；删应用私有目录 → 「文件不在允许范围内」；`../evil` 建目录 → 「文件夹名不合法」；重名 → 「已存在」；删根 → 「不能删除根目录」
+- 前端用 Chrome headless + CDP 实跑：注入访问码后登录层自动消失，根下拉 `内部存储 / U 盘 6AE0-989D`，列表 22 行，点文件夹进子目录，`DOM.setFileInputFiles` 注入文件后 XHR 上传成功并提示「点重扫媒体库」，无 console 错误

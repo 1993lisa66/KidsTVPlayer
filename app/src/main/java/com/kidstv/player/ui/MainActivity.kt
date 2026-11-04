@@ -71,8 +71,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val permissionLauncher =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) scanIfEmpty()
+        registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+        ) { granted ->
+            // 写权限被拒也不挡扫描：只是网页端文件管理会变成只读
+            if (granted[Manifest.permission.READ_EXTERNAL_STORAGE] == true) scanIfEmpty()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -269,13 +272,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensurePermission() {
-        val granted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val needed = mutableListOf<String>()
+        if (!hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)) {
+            needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        // 网页端「文件管理」要往里写，只读权限不够。targetSdk 28 走 legacy storage，这个权限就够用
+        if (!hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
     }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun observeCollections() {
         lifecycleScope.launch {

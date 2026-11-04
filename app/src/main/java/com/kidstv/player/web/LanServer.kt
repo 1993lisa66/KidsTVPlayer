@@ -49,6 +49,9 @@ class LanServer(
     @Volatile
     private var running = false
 
+    /** 网页端文件管理：沙箱校验 + 落盘都在这里，LanServer 只负责路由 */
+    private val files = FileManager(settings)
+
     private val workers = Executors.newFixedThreadPool(WORKER_COUNT) { runnable ->
         Thread(runnable, "lan-config").apply { isDaemon = true }
     }
@@ -157,6 +160,28 @@ class LanServer(
             "/api/alist/test" -> respondJson(socket, 200, testAlist(request.form))
             "/api/alist/browse" -> respondJson(socket, 200, browseAlist(request.query))
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
+            "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
+            "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
+            "/api/file/mkdir" -> respondJson(socket, 200, files.mkdir(request.form["dir"], request.form["name"]))
+            "/api/file/rename" -> respondJson(socket, 200, files.rename(request.form["path"], request.form["name"]))
+            "/api/file/delete" -> respondJson(socket, 200, files.delete(request.form["path"]))
+            "/api/file/move" -> respondJson(socket, 200, files.move(request.form["path"], request.form["to"]))
+            "/api/file/upload" -> {
+                // 请求体是文件原始字节，不是表单：上面 readRequest 见到超大 content-length
+                // 就跳过解析，body 还留在 socket 里等这里边读边写
+                socket.soTimeout = UPLOAD_TIMEOUT_MS
+                respondJson(
+                    socket,
+                    200,
+                    files.saveUpload(
+                        request.query["dir"],
+                        request.query["name"],
+                        socket.getInputStream(),
+                        request.contentLength
+                    )
+                )
+            }
+
             "/api/action" -> respondJson(socket, 200, runAction(request.form))
             else -> respondJson(socket, 404, JSONObject().put("error", "unknown api"))
         }
@@ -508,7 +533,9 @@ class LanServer(
         val path: String,
         val query: Map<String, String>,
         val headers: Map<String, String>,
-        val form: Map<String, String>
+        val form: Map<String, String>,
+        /** 请求体字节数；上传接口靠它决定读多少，body 本身留在流里没被提前读走 */
+        val contentLength: Long
     )
 
     private fun readRequest(input: InputStream): Request? {
@@ -529,12 +556,13 @@ class LanServer(
             }
         }
 
-        val length = headers["content-length"]?.toIntOrNull() ?: 0
-        val form = if (length in 1..MAX_BODY) {
-            val buffer = ByteArray(length)
+        val length = headers["content-length"]?.toLongOrNull() ?: 0L
+        // 只把表单量级的 body 读进内存；上传（几十上百 MB）留给调用方流式处理
+        val form = if (length in 1L..MAX_BODY.toLong()) {
+            val buffer = ByteArray(length.toInt())
             var read = 0
-            while (read < length) {
-                val count = input.read(buffer, read, length - read)
+            while (read < buffer.size) {
+                val count = input.read(buffer, read, buffer.size - read)
                 if (count <= 0) break
                 read += count
             }
@@ -545,7 +573,7 @@ class LanServer(
 
         val path = target.substringBefore('?')
         val query = if (target.contains('?')) parseForm(target.substringAfter('?')) else emptyMap()
-        return Request(method, path, query, headers, form)
+        return Request(method, path, query, headers, form, length)
     }
 
     /** 逐字节读到 CRLF，避免 BufferedReader 把后面的表单内容一起吞掉 */
@@ -596,6 +624,9 @@ class LanServer(
         private const val TAG = "KidsTV"
         private const val WORKER_COUNT = 3
         private const val SOCKET_TIMEOUT_MS = 15_000
+
+        /** 上传大文件时读阻塞可能持续几分钟，单独放宽（still 有界，避免半死连接占着线程） */
+        private const val UPLOAD_TIMEOUT_MS = 300_000
         private const val MAX_BODY = 64 * 1024
         private const val MAX_LINE = 8 * 1024
         private val PORT_RANGE = 8900..8906
