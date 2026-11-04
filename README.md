@@ -1,6 +1,6 @@
 # 儿童影院（KidsTVPlayer）
 
-面向小米电视 MiTV-ASTP0 的儿童本地媒体播放器：U 盘扫描、NFO/TMDB 刮削、海报墙合集、观看时长管控（黑屏遮罩 + 算术解锁）。
+面向小米电视 MiTV-ASTP0 的儿童本地媒体播放器：U 盘扫描、NFO/TMDB 刮削、海报墙合集、观看时长管控（休息插画 + 长按 OK 家长验证）。
 
 方案文档：`../docs/小米电视儿童媒体应用_技术方案文档.md`
 开发计划：`../docs/开发计划.md`
@@ -201,12 +201,14 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 
 | 配置 | 默认 | 行为 |
 |---|---|---|
-| 单次观看时长 | 30 分钟 | 累计播放满 30 分钟 → 停播 + 全屏黑屏遮罩 |
-| 答对后续看 | 同单次时长 | 答对一题 → `accumulated` 归零 → **再获得完整 30 分钟** |
-| 每日总时长上限 | 90 分钟 | 达到后**当日锁定**，不再出题，次日 0 点自动解除 |
-| 出题冷却 | 0 秒 | 熄屏后多久才显示题目 |
+| 单次观看时长 | 30 分钟 | 累计播放满 30 分钟 → 停播 + 全屏休息插画 |
+| 继续观看 | 长按 OK | 插画页**长按 OK** → 弹「家长验证」→ 答对一道题 → `accumulated` 归零，再获得完整 30 分钟，并从停下的位置续播 |
+| 每日总时长上限 | 90 分钟 | 达到后**当日锁定**，长按 OK 无效（不出题），次日 0 点自动解除 |
+| 出题冷却 | 0 秒 | 熄屏后多久才允许长按 OK 出题；冷却中长按静默忽略 |
 | 算术难度 | 2（中等） | 1 简单（10 以内加减）/ 2 中等（百以内加减、乘法表）/ 3 困难（两位数、乘除） |
 | 家长密码 | 0000 | 4 位数字，用遥控器屏幕键盘或网页端输入 |
+
+**休息页上不写任何字**（只有猫咪插画轮播，右上角也不放按钮）：要继续看就长按 OK，进家长设置就长按 MENU。之所以这么设计，是因为这台电视的遥控器连 0-9 都没有，早期版本「冷却一结束就自动把算术题贴到屏幕上」的结果是小孩只看到一块永远答不出来的挡屏。
 
 电视端**只用左右键选档位**（15/20/30/45/60/90 分钟等固定档位），改完立即生效并落盘。需要填任意数值、填 Key、改目录、改分类的，全部到网页端做。
 
@@ -279,7 +281,7 @@ app/src/main/java/com/kidstv/player/
 ├── watch/
 │   ├── WatchController.kt       双闸门状态机
 │   ├── WatchTimerService.kt     前台计时 + Watchdog
-│   ├── MathChallengeGenerator.kt算算术题
+│   ├── MathChallengeGenerator.kt 算算术题（家长验证用）
 │   └── RestReason.kt
 ├── ui/
 │   ├── MainActivity.kt          海报墙 + 分类筛选条 + 标题栏入口
@@ -288,7 +290,8 @@ app/src/main/java/com/kidstv/player/
 │   ├── EpisodeCardAdapter.kt    卡片样式（16:9 缩略图）
 │   ├── CollectionAdapter.kt     海报墙卡片（16:9 缩略图）
 │   ├── PlayerActivity.kt        Media3 播放 + 快进快退 + 倍速 + 进度记忆
-│   ├── RestOverlayActivity.kt   休息插画轮播 + 算术解锁 / 每日锁定
+│   ├── RestOverlayActivity.kt   休息插画轮播，长按 OK 才出题 / 每日锁定
+│   ├── MathChallengeDialog.kt   家长验证面板：算术题 + 3×4 屏幕数字键盘
 │   ├── ParentSettingsActivity.kt家长设置（PIN 门禁 + 左右键档位）
 │   ├── AlistBrowserActivity.kt  网盘目录浏览 + 点播（不写库）
 │   ├── AlistEntryAdapter.kt     网盘条目列表
@@ -563,3 +566,51 @@ python -m edge_tts --voice zh-CN-XiaoxiaoNeural --rate=-5% \
 - U 盘目录同样可写：连续两次上传同名 `同名.mp4`，落盘为 `同名.mp4` 与 `同名 (1).mp4`
 - 移动弹层快速连点「上一级」时，先发出后返回的请求会盖掉当前目录，已用序号丢弃过期响应
 - 媒体库未受影响：1674 个视频 / 89 个合集 / 8 个分类；测试目录全部清理
+
+### 第十轮迭代（播放进度归零 + 长按 OK 验证）
+
+**一、看过的视频再也打不开**
+
+现象：某一集播完之后，再点它，界面一闪就退回列表，等于「打不开」。
+
+日志里的直接证据：
+
+```
+09:28:34  起播 01_生病受伤不着急.mp4  from=1028918ms
+09:28:36  播放状态=READY  pos=1027485 dur=1027483   ← 起播位置就已经是片尾
+09:28:37  播放状态=ENDED                            ← 1.7 秒后自己结束退出
+09:28:42  起播 同一集  from=1028874ms               ← 再点一次，还是片尾
+09:28:44  播放状态=ENDED
+```
+
+根因：`STATE_ENDED` 里 `savePosition()` 把 `currentPosition` 原样存了库，而那一刻它等于 `duration`。下次 `setMediaItem(item, startPosition=duration)`，ExoPlayer 直接落到结尾并立刻回调 `STATE_ENDED` → `finish()`。
+
+修法（三层，缺一层都会复发）：
+
+1. **写库前归一**：`normalizePosition()` —— `STATE_ENDED` 或「距结尾不足 5 秒」一律记 0。
+2. **起播前归一**：`resumePositionOf()` —— 库里的进度落在片尾就从 0 播（兜住历史脏数据）。
+3. **拿到真实时长后再兜一道**：老数据可能没探测过 `durationMs`，`STATE_READY` 里发现 `currentPosition >= duration - 5s` 就 `seekTo(0)`，只做一次。
+
+另外加了启动时的一次性修复 `repairTailProgress()`：`UPDATE media_item SET positionMs = 0 WHERE durationMs > 0 AND positionMs >= durationMs - 5000`。升级后第一次启动打印「已修正 4 条片尾进度」。
+
+配套：列表里的「已看完」不再是 `已看到 24:10 / 24:10` 这种诡异文案，改用 `MediaItemEntity.finished`（`positionMs = 0 且 lastPlayedAt > 0`）显示「已看完」；合集页「已看 N 集」也把这个状态算进去，否则进度归零后会凭空变少。
+
+**二、熄屏改成「长按 OK」验证**
+
+原来的行为：冷却一结束就把算术题贴到屏幕上等孩子答。问题是这台电视的遥控器根本没有数字键，题永远答不出来，孩子只会看到一块挡屏。
+
+- 休息页现在**只有猫咪插画**：不显示题目、不显示任何提示文字，右上角「家长」按钮也一并去掉
+- **长按 OK**（短按无反应）→ 弹出「家长验证」：一道算术题 + 3×4 屏幕数字键盘，方向键移动、OK 确认，和 PIN 面板同一套操作
+- 答对 → 解锁 → 关掉面板，播放页从停下的位置续播
+- 答错 → 换一道同难度的新题，3 次用完自动关面板，按 10 / 30 / 60 秒递增冷却
+- 冷却中长按静默忽略（屏幕上不写字）
+- **长按 MENU** → 家长设置（原来长按 OK 进设置，现在让位给验证）
+
+顺带修了播放页长按 OK 会疯狂暂停/播放的问题：`dispatchKeyEvent` 只看 `repeatCount == 0` 的那一次。
+
+**真机验证（MiTV）**
+
+- 播完第 1 集 → 首页「继续观看」卡消失（进度确实归零）→ 再点同一集：`起播 from=0ms` / `READY isPlaying=true`（修复前是 `from=1028918ms` 后立刻 ENDED）
+- 合集页 95 集里 3 集显示「已看完」，与日志里播完的 3 条一一对应
+- 休息页截图：整屏只有插画，无任何文字
+- `input keyevent --longpress 23` → 弹出「家长验证 / 77 − 22 = ?」→ 方向键输入 55 → 确定 → 面板关闭并回到 `PlayerActivity`，`起播 from=119451ms` 续播成功

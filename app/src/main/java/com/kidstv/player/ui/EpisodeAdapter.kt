@@ -42,6 +42,7 @@ class EpisodeAdapter(
             binding.title.text = item.displayTitle
 
             binding.progress.text = when {
+                item.finished -> "已看完"
                 item.positionMs > 5_000L && item.durationMs > 0L ->
                     "${Formats.clock(item.positionMs)} / ${Formats.clock(item.durationMs)}"
 

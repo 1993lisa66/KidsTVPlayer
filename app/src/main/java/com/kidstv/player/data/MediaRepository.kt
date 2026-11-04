@@ -161,6 +161,12 @@ class MediaRepository(
     suspend fun saveProgress(id: Long, positionMs: Long, at: Long = System.currentTimeMillis()) =
         mediaDao.updatePositionAt(id, positionMs, at)
 
+    /**
+     * 启动时校正一次：旧版本把「播完」的位置（= 片尾）存进了 positionMs，
+     * 这些条目再点开会瞬间退出。折回 0 即可从头重看。返回修正条数。
+     */
+    suspend fun repairTailProgress(): Int = mediaDao.resetTailProgress()
+
     suspend fun saveDuration(id: Long, durationMs: Long) =
         mediaDao.updateDuration(id, durationMs)
 

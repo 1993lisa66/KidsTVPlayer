@@ -97,7 +97,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             item = media
             directPath = remotePath
-            savedPosition = media?.positionMs ?: 0L
+            savedPosition = resumePositionOf(media)
 
             // 已处于休息状态时不再起播，直接回到遮罩
             val activeRest = WatchController.state.value.restReason
@@ -120,6 +120,35 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun isLocked(enabled: Boolean, dailySec: Long, usedSec: Long, bonusMinutes: Int): Boolean =
         enabled && usedSec >= dailySec + bonusMinutes * 60L
+
+    /**
+     * 本次该从哪开始播。
+     *
+     * 库里的 positionMs 是上次退出时写进去的，可能正好是片尾：老版本在 STATE_ENDED 里
+     * 直接把 `currentPosition` 存了库，而那一刻它等于 duration。拿这个位置去
+     * `setMediaItem(mediaItem, startPosition)`，ExoPlayer 会直接落到结尾、立刻回调
+     * STATE_ENDED，界面一闪就退回列表——表现就是「看过的视频再也打不开」。
+     * 所以片尾位置一律折回开头。
+     */
+    private fun resumePositionOf(media: MediaItemEntity?): Long {
+        val position = media?.positionMs ?: 0L
+        if (position <= 0L) return 0L
+        val duration = media?.durationMs ?: 0L
+        if (duration > 0L && position >= duration - TAIL_GUARD_MS) return 0L
+        return position
+    }
+
+    /**
+     * 写库 / 续播前的位置归一：落在片尾（或已经结束）就记 0。
+     * 只有「真的还能接着看」的位置才值得保存，否则下次起播又会撞上同一个问题。
+     */
+    private fun normalizePosition(exo: ExoPlayer?, rawPosition: Long): Long {
+        if (exo != null && exo.playbackState == Player.STATE_ENDED) return 0L
+        val position = rawPosition.coerceAtLeast(0L)
+        val duration = exo?.duration?.takeIf { it > 0L } ?: item?.durationMs ?: 0L
+        if (duration > 0L && position >= duration - TAIL_GUARD_MS) return 0L
+        return position
+    }
 
     private fun startWatchService() {
         WatchTimerService.start(this)
@@ -196,6 +225,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerView.player = exo
         binding.error.isVisible = false
 
+        /** 片尾兜底只做一次，避免正常播放到结尾时被反复拉回开头 */
+        var tailChecked = positionMs <= 0L
+
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 Log.i(
@@ -208,6 +240,19 @@ class PlayerActivity : AppCompatActivity() {
                         osdHandler.removeCallbacks(hideOsd)
                         binding.osd.isVisible = false
                         val duration = exo.duration
+                        // 老数据可能没探测过时长（durationMs = 0），resumePositionOf 判不出片尾。
+                        // 拿到真实时长后补一道：起播位置距结尾不足 TAIL_GUARD_MS 就从头重放。
+                        if (!tailChecked) {
+                            tailChecked = true
+                            if (duration > 0L && exo.currentPosition >= duration - TAIL_GUARD_MS) {
+                                Log.w(
+                                    TAG,
+                                    "起播落在片尾 pos=${exo.currentPosition} dur=$duration，改为从头播放"
+                                )
+                                savedPosition = 0L
+                                exo.seekTo(0L)
+                            }
+                        }
                         // 直连点播没有库记录，时长无处可写，也没必要写
                         val mediaId = item?.id
                         if (duration > 0 && mediaId != null) {
@@ -218,6 +263,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     Player.STATE_ENDED -> {
+                        // 播完了：savePosition 会把进度归一成 0（下次从头播），避免把片尾位置存进库
                         savePosition()
                         finish()
                     }
@@ -299,7 +345,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun savePosition() {
-        val position = player?.currentPosition ?: savedPosition
+        val exo = player
+        // 播到结尾时 currentPosition 就是 duration，原样存库会让下次起播直接落在片尾
+        val position = normalizePosition(exo, exo?.currentPosition ?: savedPosition)
         savedPosition = position
         // 直连点播只记住本次会话的位置（答完题续播要用），不落库
         val mediaId = item?.id ?: return
@@ -335,7 +383,9 @@ class PlayerActivity : AppCompatActivity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (down) togglePlay()
+                // 只在第一下响应：长按会连续补发 down（repeatCount 递增），
+                // 否则按住 OK 会疯狂暂停/播放，画面一直在闪。
+                if (down && event.repeatCount == 0) togglePlay()
                 return true
             }
 
@@ -500,6 +550,12 @@ class PlayerActivity : AppCompatActivity() {
         /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
         private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         private const val DEFAULT_SPEED_INDEX = 2
+
+        /**
+         * 片尾保护窗口。距结尾不足 5 秒的位置不具备「续播」的意义：
+         * 存下来只会让下次点开进去就结束，所以一律当作看完了，从头播。
+         */
+        private const val TAIL_GUARD_MS = 5_000L
 
         /**
          * 固定 UA。部分网盘（阿里云盘 / 夸克等）通过 302 跳到上游后会校验 UA，

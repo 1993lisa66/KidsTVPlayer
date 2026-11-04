@@ -67,9 +67,10 @@
     <string name="episode_menu_rescrape">重新刮削本合集</string>
 
     <string name="rest_title">休息时间</string>
-    <string name="math_hint">用遥控器数字键输入答案，按 OK 确认</string>
-    <string name="math_wrong">再想想，答错要等一下哦</string>
-    <string name="math_cooldown">请等待 %1$d 秒</string>
+    <string name="math_title">家长验证</string>
+    <string name="math_keypad_hint">方向键选数字，按「确定」提交</string>
+    <string name="math_input_empty">先输入答案再按确定</string>
+    <string name="math_wrong_attempts">答错了，还能再试 %1$d 次</string>
 
     <string name="parent_title">家长设置</string>
     <string name="parent_pin_hint">请输入 4 位家长密码</string>

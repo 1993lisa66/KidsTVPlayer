@@ -157,7 +157,8 @@ class EpisodesActivity : AppCompatActivity() {
                 episodes = list
                 submit()
                 val total = list.size
-                val watched = list.count { it.positionMs > 5_000L }
+                // 看完的集进度已被归一成 0，靠 finished 一起统计，否则「已看 N 集」会凭空变少
+                val watched = list.count { it.positionMs > 5_000L || it.finished }
                 binding.meta.text = "$total 集 · 已看 $watched 集"
 
                 // 只在首次加载时定位焦点。之前每次数据库变更（刮削写库很频繁）都会把

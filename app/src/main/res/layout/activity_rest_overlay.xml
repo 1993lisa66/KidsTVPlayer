@@ -13,61 +13,6 @@
         android:contentDescription="@null"
         android:scaleType="centerCrop" />
 
-    <LinearLayout
-        android:id="@+id/math_panel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="@drawable/bg_rest_panel"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingStart="48dp"
-        android:paddingTop="28dp"
-        android:paddingEnd="48dp"
-        android:paddingBottom="36dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/math_question"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="52sp" />
-
-        <TextView
-            android:id="@+id/math_input"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:minWidth="120dp"
-            android:textColor="@color/accent"
-            android:textSize="40sp" />
-
-        <TextView
-            android:id="@+id/math_hint"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/math_hint"
-            android:textColor="#9AA0A6"
-            android:textSize="16sp" />
-    </LinearLayout>
-
-    <!-- 家长入口：插画是浅色的，纯白半透明字几乎看不见，这里给它一个浅淡的底衬 -->
-    <TextView
-        android:id="@+id/parent_entry"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="14dp"
-        android:layout_marginEnd="20dp"
-        android:background="@drawable/bg_status"
-        android:paddingStart="14dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="6dp"
-        android:text="家长"
-        android:textColor="#B3FFFFFF"
-        android:textSize="13sp" />
+    <!-- 画面之外不加任何文字：休息就是安安静静一张插画。
+         继续观看＝长按 OK（不写在屏幕上），家长设置＝长按 MENU。 -->
 </FrameLayout>

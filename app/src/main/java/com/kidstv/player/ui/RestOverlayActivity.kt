@@ -8,58 +8,61 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.databinding.ActivityRestOverlayBinding
-import com.kidstv.player.watch.MathChallenge
-import com.kidstv.player.watch.MathChallengeGenerator
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.launch
 
 /**
- * 黑屏遮罩：停播后全屏纯黑置顶，窗口亮度归零，屏蔽返回键。
- *  - SESSION：冷却结束后在遮罩上出算术题，答对重置本轮
- *  - DAILY_LIMIT：当日锁定，不出题，跨天自动解除
- *  - 长按 OK 3 秒可进入家长设置（需 PIN）
+ * 黑屏遮罩：停播后全屏置顶，显示休息插画，屏蔽返回键。
+ *
+ * 解锁方式：**长按 OK** → 弹家长验证（一道算术题 + 屏幕数字键盘）→ 答对继续播放。
+ *
+ * 以前是冷却一结束就自动把题贴到屏幕上，可这台电视的遥控器连数字键都没有，
+ * 题根本没法答，小孩只会看到一块一直挡着的屏。现在改成安静地等，
+ * 想继续看就长按 OK，题也自带一块能用方向键操作的键盘。
+ *
+ *  - SESSION：长按 OK 可验证解锁（冷却没走完时长按静默忽略，屏幕上不写字）
+ *  - DAILY_LIMIT：当日锁定，长按无效，跨天自动解除
+ *  - 长按 MENU 进家长设置
  */
 class RestOverlayActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRestOverlayBinding
     private var reason: RestReason = RestReason.SESSION
     private var difficulty = 2
-    private var challenge: MathChallenge? = null
-    private var inputEnabled = false
     private var wrongCount = 0
-    private val input = StringBuilder()
+
+    /** 冷却剩余秒数；0 表示可以长按 OK 答题了 */
+    private var cooldownLeft = 0
+
+    /** 验证面板开着时不要重复弹 */
+    private var challengeShowing = false
+
+    /** 冷却结束、允许答题 */
+    private var canVerify = false
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val cooldownTicker = object : Runnable {
-        private var remaining = 0
-
         override fun run() {
-            if (remaining > 0) {
-                binding.mathHint.text = getString(R.string.math_cooldown, remaining)
-                remaining--
+            if (isFinishing) return
+            if (cooldownLeft > 0) {
+                cooldownLeft--
                 handler.postDelayed(this, 1_000L)
             } else {
-                showChallenge()
+                canVerify = true
             }
         }
 
         fun start(seconds: Int) {
-            remaining = seconds
-            if (seconds <= 0) {
-                showChallenge()
-            } else {
-                inputEnabled = false
-                binding.mathPanel.isVisible = true
-                binding.mathQuestion.text = ""
-                binding.mathHint.text = getString(R.string.math_cooldown, seconds)
-                handler.postDelayed(this, 1_000L)
-            }
+            handler.removeCallbacks(this)
+            cooldownLeft = seconds.coerceAtLeast(0)
+            canVerify = cooldownLeft <= 0
+            if (cooldownLeft > 0) handler.postDelayed(this, 1_000L)
         }
     }
 
@@ -114,8 +117,6 @@ class RestOverlayActivity : AppCompatActivity() {
             ?: WatchController.state.value.restReason
             ?: RestReason.SESSION
 
-        binding.mathPanel.isVisible = false
-
         // 熄屏语音：让小孩不用盯着屏幕就知道该歇了
         val ttsRes = if (reason == RestReason.DAILY_LIMIT) {
             R.raw.tts_daily
@@ -153,81 +154,39 @@ class RestOverlayActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /** 每日上限：不给验证入口，屏幕上也不写字，到点自动跨天解除 */
     private fun showLocked() {
-        // 每日上限这页只留休息插画：插画本身已经写了「发会呆 / 小睡一会」，
-        // 再叠一行"今天看完了，明天再来"会压掉一块画面，视觉上也多余。
-        binding.mathPanel.isVisible = false
-        inputEnabled = false
+        canVerify = false
+        cooldownLeft = 0
+    }
+
+    /** 长按 OK：冷却好了才出题；冷却中静默忽略，不打扰画面 */
+    private fun requestVerify() {
+        if (reason == RestReason.DAILY_LIMIT) return
+        if (challengeShowing) return
+        if (!canVerify || cooldownLeft > 0) return
+        showChallenge()
     }
 
     private fun showChallenge() {
-        if (isFinishing) return
-        inputEnabled = false
-        challenge = MathChallengeGenerator.generate(difficulty)
-        input.clear()
-        binding.mathQuestion.text = challenge?.question.orEmpty()
-        binding.mathInput.text = ""
-        binding.mathHint.text = getString(R.string.math_hint)
-        binding.mathPanel.isVisible = true
-        inputEnabled = true
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // 返回键完全屏蔽
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
-
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER && event.isLongPress) {
-                openParentSettings()
-                return true
+        if (isFinishing || challengeShowing) return
+        challengeShowing = true
+        MathChallengeDialog(
+            activity = this,
+            difficulty = difficulty,
+            onSolved = {
+                challengeShowing = false
+                onCorrect()
+            },
+            onFailed = {
+                challengeShowing = false
+                onVerifyFailed()
             }
-
-            if (inputEnabled) {
-                val digit = digitOf(event.keyCode)
-                if (digit != null) {
-                    if (input.length < 4) {
-                        input.append(digit)
-                        binding.mathInput.text = input.toString()
-                    }
-                    return true
-                }
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DEL -> {
-                        if (input.isNotEmpty()) {
-                            input.deleteCharAt(input.length - 1)
-                            binding.mathInput.text = input.toString()
-                        }
-                        return true
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        submit()
-                        return true
-                    }
-                }
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    private fun digitOf(keyCode: Int): Int? = when (keyCode) {
-        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
-        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
-        else -> null
-    }
-
-    private fun submit() {
-        val expected = challenge?.answer ?: return
-        val answer = input.toString().toIntOrNull() ?: return
-        if (answer == expected) {
-            onCorrect()
-        } else {
-            onWrong()
-        }
+        ).show()
     }
 
     private fun onCorrect() {
-        inputEnabled = false
+        canVerify = false
         WatchController.unlockSession()
         lifecycleScope.launch {
             WatchController.persist(ServiceLocator.settings)
@@ -235,24 +194,49 @@ class RestOverlayActivity : AppCompatActivity() {
         }
     }
 
-    private fun onWrong() {
-        inputEnabled = false
+    /**
+     * 没答对就关掉了面板（答错满 3 次，或自己按返回）。
+     * 按错误次数递增冷却，别让小孩靠乱按碰运气。
+     */
+    private fun onVerifyFailed() {
         wrongCount++
-        input.clear()
-        binding.mathInput.text = ""
-        binding.mathHint.text = getString(R.string.math_wrong)
-
         val wait = when (wrongCount) {
             1 -> 10
             2 -> 30
             else -> 60
         }
-        handler.postDelayed({
-            if (!isFinishing) {
-                binding.mathHint.text = getString(R.string.math_cooldown, wait)
-                showChallenge()
+        cooldownTicker.start(wait)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 返回键完全屏蔽
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+        // 验证面板开着时，按键交给弹层自己处理
+        if (challengeShowing) return super.dispatchKeyEvent(event)
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.isLongPress) {
+                when (event.keyCode) {
+                    // 长按 OK = 家长验证；短按什么都不做
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        requestVerify()
+                        return true
+                    }
+
+                    KeyEvent.KEYCODE_MENU -> {
+                        openParentSettings()
+                        return true
+                    }
+                }
             }
-        }, wait * 1_000L)
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER
+            ) {
+                // 短按不要落到下面的控件上，免得小孩乱按触发点击
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun checkNewDay() {

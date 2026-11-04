@@ -67,6 +67,16 @@ data class MediaItemEntity(
     /** 列表里显示的名字：优先 TMDB/NFO 标题 */
     val displayTitle: String
         get() = title.ifBlank { filePath.substringAfterLast('/') }
+
+    /**
+     * 已经看完了。
+     *
+     * 播到片尾时进度会被归一成 0（见 PlayerActivity.normalizePosition）——不这么做的话
+     * 下次点开会直接落在结尾、瞬间退出。所以「positionMs = 0 但确实播过」就是看完的标记，
+     * 列表据此显示「已看完」而不是一行 0:00。
+     */
+    val finished: Boolean
+        get() = positionMs <= 0L && lastPlayedAt > 0L && durationMs > 0L
 }
 
 /** 合集 + 条目数，供海报墙使用 */

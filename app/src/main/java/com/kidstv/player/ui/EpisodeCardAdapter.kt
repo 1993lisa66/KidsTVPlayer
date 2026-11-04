@@ -47,13 +47,15 @@ class EpisodeCardAdapter(
             // 与首页同一套加载策略：同图不重解、无动画，避免写库重绑时封面闪占位底色
             CollectionAdapter.loadPoster(binding.poster, item.posterPath)
 
-            val watched = item.positionMs > 5_000L
+            val watched = item.positionMs > 5_000L || item.finished
             binding.progress.isVisible = watched
             if (watched) {
-                binding.progress.text = if (item.durationMs > 0L) {
-                    "${Formats.clock(item.positionMs)} / ${Formats.clock(item.durationMs)}"
-                } else {
-                    "已看到 ${Formats.clock(item.positionMs)}"
+                binding.progress.text = when {
+                    item.finished -> "已看完"
+                    item.durationMs > 0L ->
+                        "${Formats.clock(item.positionMs)} / ${Formats.clock(item.durationMs)}"
+
+                    else -> "已看到 ${Formats.clock(item.positionMs)}"
                 }
             }
 

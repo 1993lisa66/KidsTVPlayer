@@ -227,6 +227,22 @@ interface MediaDao {
     suspend fun updatePositionAt(id: Long, positionMs: Long, at: Long)
 
     /**
+     * 修复历史脏数据。
+     *
+     * 老版本在 STATE_ENDED 里把 `currentPosition`（那一刻就等于 duration）原样写进了
+     * positionMs，于是这些条目下次点开会直接落在片尾、立刻 ENDED 退出——表现为
+     * 「看过的视频再也打不开」。这里把落在片尾的进度折回 0（= 从头重看）。
+     * 返回受影响行数。
+     */
+    @Query(
+        """
+        UPDATE media_item SET positionMs = 0
+        WHERE durationMs > 0 AND positionMs >= durationMs - 5000
+        """
+    )
+    suspend fun resetTailProgress(): Int
+
+    /**
      * 首页「继续观看」：最近播过、看过一点、但还没看完的那一条。
      * 跳过「看了不到 5 秒」（误点）和「已经看了 95% 以上」（算看完）的，
      * 这样卡片点进去总有内容可续。用比例而不是固定秒数，短视频（儿歌）也不会被误判。
