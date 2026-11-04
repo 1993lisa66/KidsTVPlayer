@@ -49,6 +49,9 @@ class MainActivity : AppCompatActivity() {
     /** 首页「继续观看」当前指向的那一条；null 表示还没播过或已看完 */
     private var resumeItem: ResumeItem? = null
 
+    /** 续播卡的数据指纹：只有进度/封面真的变了才重建这张卡 */
+    private var resumeSignature = ""
+
     /** 当前列表里可见的条目数（含续播卡），空状态判断用 */
     private var visibleCount = 0
 
@@ -79,6 +82,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.grid.layoutManager = GridLayoutManager(this, GRID_SPAN)
         binding.grid.adapter = adapter
+        // 关掉条目动画：刮削时每写一次库就 submitList 一次，DefaultItemAnimator 的 change
+        // 动画会让封面逐个淡出淡入，看起来像整面墙在闪。焦点/滚动我们本来就是自己接管。
+        binding.grid.itemAnimator = null
         adapter.registerAdapterDataObserver(gridFocusObserver)
         binding.grid.isFocusable = false
         binding.grid.addItemDecoration(
@@ -294,9 +300,23 @@ class MainActivity : AppCompatActivity() {
     private fun observeResume() {
         lifecycleScope.launch {
             ServiceLocator.repository.observeResume().collect { item ->
+                val signature = item?.let {
+                    "${it.media.id}|${it.media.positionMs / 5_000}|${it.media.posterPath}|${it.collectionPoster}"
+                }.orEmpty()
                 val changed = item?.media?.id != resumeItem?.media?.id
                 resumeItem = item
-                if (changed) applyFilter() else adapter.notifyItemChanged(0)
+                when {
+                    changed -> {
+                        resumeSignature = signature
+                        applyFilter()
+                    }
+                    // 进度/封面变了才刷第一张卡。这里原来无条件 notifyItemChanged(0)，
+                    // 而媒体表在刮削时几乎每秒都在写，等于让第一张卡不停重建、画面一直闪。
+                    signature != resumeSignature -> {
+                        resumeSignature = signature
+                        if (selectedCategory == null && visibleCount > 0) adapter.notifyItemChanged(0)
+                    }
+                }
             }
         }
     }

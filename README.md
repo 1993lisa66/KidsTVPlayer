@@ -458,3 +458,15 @@ app/src/main/res/mipmap-*/             ic_launcher（猫咪头像，各密度）
 - 4 张合集卡全部显示目录里的 poster.jpg，集数正确（3 集 / 1 集）
 - 合集页第 1/2/3 集顺序正确（按文件名开头序号），卡片样式每集共用合集封面 + 「第 N 集」角标
 - 聚焦卡片橙色描边四面完整，海报左上/右上角跟着圆角，无直角缺口
+
+### 第七轮迭代（封面闪烁 / 合集页压按钮 / 垃圾目录）
+
+1. **首页第一张卡在生成封面时闪动**（用户反馈）。三个原因叠在一起：
+   - `observeResume()` 每次 Room 发射都 `notifyItemChanged(0)`，而媒体表在刮削时几乎每秒都在写，等于让第一张卡不停重建；改成按「媒体 id + 进度 + 封面」指纹判断，变了才刷。
+   - 卡片封面用了 `placeholder`，重绑时先把已显示的图换回占位底色、解码完再贴回去 → 一帧灰块。现在走 `CollectionAdapter.loadPoster()`：同一「路径 + mtime」直接跳过请求，不再用 placeholder（空态由布局里的 `bg_poster` 背景兜底），`dontAnimate()`。
+   - `DefaultItemAnimator` 的 change 动画会给差异项做淡出淡入。首页与合集页都改成 `itemAnimator = null`（焦点/滚动本来就是自己接管的）。
+   实测：重扫（触发 3 张封面重新导入）+ 刮削进行中，首卡区域连续 12 帧像素完全一致。
+2. **合集页上翻列表时内容压住按钮**（用户反馈）。`RecyclerView` 原来 `clipToPadding="false"` + `clipChildren="false"`，滚出上边界的行会直接画到按钮行上。**关键坑：这台 Android 9 固件上只把 `clipChildren` 改成 true 并不生效，必须 `clipToPadding="true"`（裁剪边界回到 padding 盒）才真正裁住**；同时去掉 14dp 外边距、改成 12dp 内边距，留出聚焦放大余量。
+3. **`$RECYCLE.BIN` 被当成分类**。U 盘插过 Windows 会带出 `$RVYPB7U.xxx` 这类回收站目录，里面的视频会生成一个 `$RVYPB7U.Xeon晚生` 分类。`LibraryLayout.isJunkDir()` 统一过滤 `$` / `@` / `.` 开头与 `System Volume Information`、`lost+found`、`LOST.DIR`、`Recycler` 等系统目录，扫描和重新分类两处都生效。
+
+真机验证（U 盘 1674 个视频 / 89 个合集 / 8 个分类）：分类条不再出现 `$` 开头的垃圾分类；合集页列表上下滚动时按钮行始终完整可读，列表被整齐裁在按钮行下方；刮削进行中首页无闪烁。

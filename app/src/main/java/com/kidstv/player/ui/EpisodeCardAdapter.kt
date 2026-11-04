@@ -7,12 +7,9 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
-import com.kidstv.player.R
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ItemEpisodeCardBinding
 import com.kidstv.player.util.Formats
-import java.io.File
 
 /**
  * 集数卡片样式：显示封面、集号角标、已看进度。
@@ -47,19 +44,8 @@ class EpisodeCardAdapter(
             binding.badge.isVisible = true
             binding.title.text = item.displayTitle
 
-            val posterPath = item.posterPath
-            if (!posterPath.isNullOrBlank() && File(posterPath).exists()) {
-                Glide.with(binding.poster)
-                    .load(File(posterPath))
-                    .centerCrop()
-                    .override(400, 224)
-                    .placeholder(R.drawable.bg_poster)
-                    .error(R.drawable.bg_poster)
-                    .into(binding.poster)
-            } else {
-                Glide.with(binding.poster).clear(binding.poster)
-                binding.poster.setImageResource(R.drawable.bg_poster)
-            }
+            // 与首页同一套加载策略：同图不重解、无动画，避免写库重绑时封面闪占位底色
+            CollectionAdapter.loadPoster(binding.poster, item.posterPath)
 
             val watched = item.positionMs > 5_000L
             binding.progress.isVisible = watched

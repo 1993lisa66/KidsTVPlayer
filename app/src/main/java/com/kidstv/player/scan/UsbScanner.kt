@@ -230,9 +230,10 @@ class UsbScanner(
             val (dir, depth) = stack.removeLast()
             val children = dir.listFiles() ?: continue
             for (child in children) {
-                // 隐藏目录（macOS 的 ._xxx / .Trash）和整理脚本留下的 _trash、_legacy 备份
-                // 都不是给小孩看的内容，整棵子树跳过；否则 _trash 里的视频会被当成一个「分类」
-                if (child.name.startsWith(".") || (child.isDirectory && child.name.startsWith("_"))) continue
+                // 隐藏目录（macOS 的 ._xxx / .Trash）、整理脚本留下的 _trash/_legacy 备份，
+                // 以及 Windows 的 $RECYCLE.BIN 都不是给小孩看的内容，整棵子树跳过；
+                // 否则里面的视频会被当成一个「分类」冒到分类条上
+                if (LibraryLayout.isJunkDir(child.name) || (child.isDirectory && child.name.startsWith("_"))) continue
                 if (child.isDirectory) {
                     if (depth < MAX_DEPTH) stack.addLast(child to depth + 1)
                     continue

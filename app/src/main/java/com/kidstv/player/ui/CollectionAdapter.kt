@@ -3,6 +3,7 @@ package com.kidstv.player.ui
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -91,19 +92,7 @@ class CollectionAdapter(
             }
             binding.subtitle.text = "${item.itemCount} 集"
 
-            val posterPath = item.collection.posterPath
-            if (!posterPath.isNullOrBlank() && File(posterPath).exists()) {
-                Glide.with(binding.poster)
-                    .load(File(posterPath))
-                    .centerCrop()
-                    .override(400, 224)
-                    .placeholder(R.drawable.bg_poster)
-                    .error(R.drawable.bg_poster)
-                    .into(binding.poster)
-            } else {
-                Glide.with(binding.poster).clear(binding.poster)
-                binding.poster.setImageResource(R.drawable.bg_poster)
-            }
+            loadPoster(binding.poster, item.collection.posterPath)
 
             binding.root.setOnClickListener { onClick(item) }
             binding.root.onFocusChangeListener = focusScale(binding.root)
@@ -135,20 +124,11 @@ class CollectionAdapter(
                 if (duration > 0) ((media.positionMs * 100) / duration).toInt().coerceIn(0, 100) else 0
 
             // 分集封面优先，没有就用合集封面
-            val poster = listOfNotNull(media.posterPath, item.collectionPoster)
-                .firstOrNull { it.isNotBlank() && File(it).exists() }
-            if (poster != null) {
-                Glide.with(binding.poster)
-                    .load(File(poster))
-                    .centerCrop()
-                    .override(400, 224)
-                    .placeholder(R.drawable.bg_poster)
-                    .error(R.drawable.bg_poster)
-                    .into(binding.poster)
-            } else {
-                Glide.with(binding.poster).clear(binding.poster)
-                binding.poster.setImageResource(R.drawable.bg_poster)
-            }
+            loadPoster(
+                binding.poster,
+                listOfNotNull(media.posterPath, item.collectionPoster)
+                    .firstOrNull { it.isNotBlank() && File(it).exists() }
+            )
 
             binding.root.setOnClickListener { onClick(item) }
             binding.root.onFocusChangeListener = focusScale(binding.root)
@@ -158,6 +138,35 @@ class CollectionAdapter(
     companion object {
         private const val TYPE_RESUME = 0
         private const val TYPE_COLLECTION = 1
+
+        /**
+         * 封面加载。
+         *
+         * 刮削阶段每写一次库 Room 就重新 emit 一次，DiffUtil 发现 posterPath 变了就 rebind，
+         * 而默认的 placeholder 会先把已显示的图换回占位底色，解码完再贴回去——首页第一张卡
+         * 于是反复"闪一下"。这里两处规避：
+         *   1. 同一路径 + 同一 mtime 直接跳过，不重新请求也不动现有画面；
+         *   2. 不用 placeholder / error（空态由布局里的 bg_poster 背景兜底），
+         *      旧图会一直留到新图解码完成，交接是无感的。
+         * mtime 参与 key，是为了家长在电视上换了封面（路径不变、文件被覆盖）时能刷新。
+         */
+        fun loadPoster(view: ImageView, path: String?) {
+            val key = path?.takeIf { it.isNotBlank() && File(it).exists() }
+                ?.let { "$it|${File(it).lastModified()}" }
+                ?: ""
+            if (view.tag == key) return
+            view.tag = key
+            if (key.isEmpty()) {
+                Glide.with(view).clear(view)
+                return
+            }
+            Glide.with(view)
+                .load(File(path!!))
+                .centerCrop()
+                .override(400, 224)
+                .dontAnimate()
+                .into(view)
+        }
 
         /** 两种卡同一套聚焦反馈：放大 + 抬升，保证观感一致 */
         private fun focusScale(view: View): View.OnFocusChangeListener =

@@ -32,6 +32,22 @@ object LibraryLayout {
     )
 
     /**
+     * 不该出现在分类条上的目录。
+     *
+     * U 盘插过 Windows 就会带出 `$RECYCLE.BIN`（部分机器还会生成 `$RVYPB7U.xxx` 这种回收站别名），
+     * 里面是删过的视频，按目录结构读就会冒出「$RVYPB7U.Xeon晚生」这样的分类。
+     */
+    private val JUNK_NAMES = setOf(
+        "system volume information", "lost+found", "lost.dir", "recycler",
+        "android", "indexerVolumeGuid"
+    )
+
+    /** `$` / `@` 开头的是 Windows 回收站、群晖缩略图这类系统目录 */
+    fun isJunkDir(name: String): Boolean =
+        name.startsWith("\$") || name.startsWith("@") ||
+            name.startsWith(".") || name.lowercase() in JUNK_NAMES
+
+    /**
      * 由「视频所在目录」反推分类名。
      *
      * @param dirPath 视频所在的合集目录
@@ -55,7 +71,7 @@ object LibraryLayout {
         }
 
         val name = parent.name.trim()
-        if (name.isEmpty() || name.startsWith(".")) return null
+        if (name.isEmpty() || isJunkDir(name)) return null
         if (name.length > MAX_CATEGORY_LEN && root == null) return null
         if (VOLUME_ID.matches(name) || name.lowercase() in SYSTEM_DIRS) return null
         return name
@@ -79,7 +95,7 @@ object LibraryLayout {
 
     private fun looksLikeCategory(parent: File): Boolean {
         val name = parent.name.trim()
-        if (name.isEmpty() || name.startsWith(".")) return false
+        if (name.isEmpty() || isJunkDir(name)) return false
         if (name.length > MAX_CATEGORY_LEN) return false
         if (VOLUME_ID.matches(name)) return false
         return name.lowercase() !in SYSTEM_DIRS

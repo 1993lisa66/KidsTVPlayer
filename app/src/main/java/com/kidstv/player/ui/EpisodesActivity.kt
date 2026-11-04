@@ -63,6 +63,9 @@ class EpisodesActivity : AppCompatActivity() {
             toast(getString(R.string.episodes_rescrape_started))
         }
 
+        // 与首页同理：刮削写库会反复 submitList，条目 change 动画会让封面淡出淡入
+        binding.grid.itemAnimator = null
+
         lifecycleScope.launch {
             viewMode = ServiceLocator.settings.episodeView()
             applyViewMode()
