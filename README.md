@@ -300,9 +300,21 @@ app/src/main/java/com/kidstv/player/
 
 app/src/main/assets/web/index.html    局域网控制台（单文件，深色移动端布局）
 app/src/main/assets/web/files.html    独立文件管理页（浏览/上传/新建/改名/移动/删除/重扫）
+app/src/main/res/raw/                  tts_welcome / tts_daily / tts_session（edge-tts 预录语音）
 app/src/main/res/drawable-nodpi/       tv_banner + rest_01..10.jpg（AI 生成猫咪素材）
 app/src/main/res/mipmap-*/             ic_launcher（猫咪头像，各密度）
 ```
+
+**改语音文案**：这台电视的固件没有系统 TTS 引擎，欢迎语和到点提醒都是预录 mp3（`res/raw/tts_*.mp3`，24kHz 单声道 48kbps）。换词后用 edge-tts 重新生成即可，音色语速保持一致：
+
+```bash
+python -m pip install edge-tts
+python -m edge_tts --voice zh-CN-XiaoxiaoNeural --rate=-5% \
+  --text "欢迎张舒桐宝宝来到儿童影院，到时间要注意休息吆。" \
+  --write-media app/src/main/res/raw/tts_welcome.mp3
+```
+
+（Windows 上 `Add-Type` / `System.Speech` / `SAPI.SpVoice` 在受控环境里都被禁，只能用 Python 的 edge-tts。）
 
 ## 九、与方案文档的偏差（有意为之）
 
