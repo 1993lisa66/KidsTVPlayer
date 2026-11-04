@@ -55,6 +55,27 @@ interface CollectionDao {
     @Query("SELECT * FROM collection WHERE dirPath = :dir LIMIT 1")
     suspend fun byDir(dir: String): CollectionEntity?
 
+    /** 同一部剧的所有季，按季号升序（自动连播按这个顺序往下接） */
+    @Query("SELECT * FROM collection WHERE seriesTitle = :series ORDER BY season ASC, title ASC")
+    suspend fun bySeries(series: String): List<CollectionEntity>
+
+    /**
+     * 按「系列 + 季号」认回合集。
+     *
+     * 家长把 `汪汪队立大功 第3季 4K/` 整理成 `汪汪队立大功/第3季/` 之后，
+     * 目录路径变了、`byDir` 查不到，如果直接建新合集，封面、分类、播放进度全断。
+     * 扫描时用这条查询把旧记录接回来，只改路径和标题。
+     */
+    @Query("SELECT * FROM collection WHERE seriesTitle = :series AND season = :season LIMIT 1")
+    suspend fun bySeriesSeason(series: String, season: Int): CollectionEntity?
+
+    @Query("UPDATE collection SET seriesTitle = :series, season = :season WHERE id = :id")
+    suspend fun updateSeries(id: Long, series: String?, season: Int?)
+
+    /** 目录被改名 / 挪位置后同步新路径，其余字段（封面、分类、简介）保持不动 */
+    @Query("UPDATE collection SET dirPath = :dir, title = :title WHERE id = :id")
+    suspend fun updateDir(id: Long, dir: String, title: String)
+
     @Query("SELECT * FROM collection WHERE title = :title LIMIT 1")
     suspend fun byTitle(title: String): CollectionEntity?
 
@@ -113,7 +134,7 @@ interface MediaDao {
         """
         UPDATE media_item
         SET collectionId = :collectionId, title = :title, season = :season, episode = :episode,
-            fileSize = :fileSize, fileModified = :fileModified, offline = 0
+            filePath = :filePath, fileSize = :fileSize, fileModified = :fileModified, offline = 0
         WHERE id = :id
         """
     )
@@ -123,6 +144,7 @@ interface MediaDao {
         title: String,
         season: Int?,
         episode: Int?,
+        filePath: String,
         fileSize: Long,
         fileModified: Long
     )
@@ -143,12 +165,53 @@ interface MediaDao {
                 title = item.title,
                 season = item.season,
                 episode = item.episode,
+                filePath = item.filePath,
                 fileSize = item.fileSize,
                 fileModified = item.fileModified
             )
         }
         return rowIds.count { it != -1L }
     }
+
+    /**
+     * 找「同一个文件换了位置」的旧记录。
+     *
+     * 媒体 id 是「路径 + 大小 + 修改时间」的哈希，家长在 U 盘上把一季目录挪个地方，
+     * 所有 id 都会变，播放进度和「已看完」标记就跟着没了。扫描时按大小 + 修改时间
+     * 找回只可能来自同一个文件的旧行，复用它的 id，进度就跟着文件走。
+     *
+     * 这里**不能**只查 offline = 1：扫描结束前旧行还是「在线」状态，
+     * 靠 offline 过滤会一条都查不到（目录一挪，整季进度就白丢）。是否有资格被认领
+     * 由调用方判断——旧路径对应的文件已经不存在了才算。
+     */
+    @Query("SELECT * FROM media_item WHERE fileSize = :size AND fileModified = :modified")
+    suspend fun movedCandidates(size: Long, modified: Long): List<MediaItemEntity>
+
+    /** 按指纹找在线记录：合并「同一文件被扫描成两条」时用 */
+    @Query(
+        """
+        SELECT * FROM media_item
+        WHERE fileSize = :size AND fileModified = :modified AND offline = 0
+        """
+    )
+    suspend fun onlineByFingerprint(size: Long, modified: Long): List<MediaItemEntity>
+
+    @Query("SELECT * FROM media_item WHERE offline = 1")
+    suspend fun offlineItems(): List<MediaItemEntity>
+
+    /** 把旧记录的观看进度 / 封面并到新记录上；只在新记录还没进度时才写 */
+    @Query(
+        """
+        UPDATE media_item
+        SET positionMs = :positionMs, lastPlayedAt = :lastPlayedAt,
+            posterPath = COALESCE(posterPath, :posterPath)
+        WHERE id = :id AND positionMs <= 0
+        """
+    )
+    suspend fun adoptProgress(id: Long, positionMs: Long, lastPlayedAt: Long, posterPath: String?)
+
+    @Query("DELETE FROM media_item WHERE id = :id")
+    suspend fun delete(id: Long)
 
     @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0 ORDER BY season ASC, episode ASC, title ASC")
     fun observeByCollection(collectionId: Long): Flow<List<MediaItemEntity>>
@@ -168,6 +231,32 @@ interface MediaDao {
 
     @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0")
     suspend fun byCollection(collectionId: Long): List<MediaItemEntity>
+
+    /** 系列里最近看过的那一季：进详情页时默认停在这一季，而不是每次都回第一季 */
+    @Query(
+        """
+        SELECT collectionId FROM media_item
+        WHERE collectionId IN (:ids) AND lastPlayedAt > 0 AND collectionId IS NOT NULL
+        GROUP BY collectionId
+        ORDER BY MAX(lastPlayedAt) DESC
+        LIMIT 1
+        """
+    )
+    suspend fun lastPlayedCollection(ids: List<Long>): Long?
+
+    /** 系列总集数（含已看完的，只要还在盘上） */
+    @Query("SELECT COUNT(*) FROM media_item WHERE collectionId IN (:ids) AND offline = 0")
+    suspend fun countOnlineIn(ids: List<Long>): Int
+
+    /** 系列已看集数。判定和 [MediaItemEntity.finished] 保持一致：看完的进度被归一成 0 */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_item
+        WHERE collectionId IN (:ids) AND offline = 0
+          AND (positionMs > 5000 OR (positionMs <= 0 AND lastPlayedAt > 0 AND durationMs > 0))
+        """
+    )
+    suspend fun countWatchedIn(ids: List<Long>): Int
 
     @Query("UPDATE media_item SET posterPath = :posterPath WHERE id = :id")
     suspend fun updatePoster(id: Long, posterPath: String?)

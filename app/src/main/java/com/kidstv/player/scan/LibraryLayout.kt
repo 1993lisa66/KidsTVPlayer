@@ -1,6 +1,7 @@
 package com.kidstv.player.scan
 
 import com.kidstv.player.scrape.CoverHelper
+import com.kidstv.player.util.SeriesNaming
 import java.io.File
 
 /**
@@ -15,10 +16,71 @@ import java.io.File
  *       02_霸王龍蛀牙了.mp4
  * ```
  *
+ * 分季剧支持两种摆法，效果完全一样（谁都不用为了升级去搬文件）：
+ *
+ * ```
+ * 动画卡通/汪汪队立大功 第1季 4K/   ← 平铺：季号写在目录名里
+ * 动画卡通/汪汪队立大功/第1季/      ← 嵌套：剧名一层、季一层（推荐，久了不易乱）
+ * ```
+ *
  * 分类不再靠关键词猜：目录结构本身就是分类表，
  * 只有「合集直接放在扫描根下」时才回落到 [com.kidstv.player.scrape.CategoryClassifier]。
  */
 object LibraryLayout {
+
+    /**
+     * 一个目录对「剧 / 季」的归属。
+     *
+     * @property seriesTitle 同系列统一的名字（首页据此把多季折成一张卡）；null = 不是分季剧
+     * @property season 季号
+     */
+    data class Seasoning(val seriesTitle: String?, val season: Int?) {
+        val isSeason: Boolean get() = seriesTitle != null && season != null
+    }
+
+    private val NO_SEASONING = Seasoning(null, null)
+
+    /**
+     * 判断「视频所在目录」是不是某一季，以及它属于哪部剧。
+     *
+     * 两种结构靠同一套规则区分，不需要家长声明：
+     *   1. 目录名里解析出季号（`第3季` / `S03` / `Season 3`）才算分季；
+     *   2. 剧名优先取父目录——前提是父目录既不是扫描根、也不是一级分类目录，
+     *      并且父目录里没有直接放视频（放了就说明父目录自己才是合集）；
+     *   3. 平铺结构下父目录是分类，退回用「自身目录名去掉季号」当剧名。
+     */
+    fun seasonOf(dirPath: String?, rootPath: String?): Seasoning {
+        if (dirPath.isNullOrBlank()) return NO_SEASONING
+        val dir = File(dirPath).absoluteFile
+        val ref = SeriesNaming.parse(dir.name)
+        val season = ref.season ?: return NO_SEASONING
+
+        val parent = dir.parentFile
+        val root = rootPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        val parentPath = parent?.absolutePath?.trimEnd('/')
+
+        val parentIsSeriesDir = parent != null && parentPath != null &&
+            parentPath != root &&
+            // 父目录如果是一级目录（分类层），它就是分类不是剧名
+            (root == null || parent.parentFile?.absolutePath?.trimEnd('/') != root) &&
+            !isJunkDir(parent.name) &&
+            SeriesNaming.parse(parent.name).season == null &&
+            !hasDirectVideo(parent)
+
+        val series = if (parentIsSeriesDir) {
+            parent!!.name.trim()
+        } else {
+            // 平铺：「汪汪队立大功 第1季 4K」去掉季号和 4K；只有「第1季」时退回父目录名
+            ref.title.ifBlank { parent?.name?.trim().orEmpty() }
+        }
+
+        if (series.isBlank()) return Seasoning(null, season)
+        return Seasoning(series, season)
+    }
+
+    /** 目录里直接放了视频 → 这个目录是合集，不是「剧名层」 */
+    private fun hasDirectVideo(dir: File): Boolean =
+        dir.listFiles()?.any { it.isFile && StorageLocator.containsVideo(it) } == true
 
     /** 分类名超过这个长度基本是剧名而不是分类，用于无根目录参照时的兜底判断 */
     private const val MAX_CATEGORY_LEN = 12
@@ -50,29 +112,43 @@ object LibraryLayout {
     /**
      * 由「视频所在目录」反推分类名。
      *
+     * 分类永远是**相对扫描根的第一级目录**，和合集隔了几层无关：
+     *
+     * ```
+     * <根>/科普认知/宝宝巴士 恐龙儿歌/01.mp4        → 科普认知
+     * <根>/动画卡通/汪汪队立大功/第1季/001.mp4      → 动画卡通   ← 多了「剧」这一层
+     * <根>/宝宝巴士 恐龙儿歌/01.mp4                 → 无（合集直接放在根下）
+     * ```
+     *
+     * 早期实现取的是「直接父目录名」，分季剧改成 `剧名/第N季` 之后父目录是剧名，
+     * 整部汪汪队会被打上「汪汪队立大功」这个分类，从「动画卡通」里消失。
+     *
      * @param dirPath 视频所在的合集目录
      * @param rootPath 本次扫描的根目录；传 null 时只能靠路径形态猜（网页端重新分类用）
-     * @return 分类名；null 表示这不是「分类/合集」两级结构，交给关键词分类器
+     * @return 分类名；null 表示这不是「分类/合集」两级以上结构，交给关键词分类器
      */
     fun categoryOf(dirPath: String?, rootPath: String?): String? {
         if (dirPath.isNullOrBlank()) return null
         val dir = File(dirPath).absoluteFile
         if (dir.absolutePath.trimEnd('/').length <= 1) return null
-        val parent = dir.parentFile?.absoluteFile ?: return null
-        if (parent.absolutePath.trimEnd('/').length <= 1) return null
 
         val root = rootPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-        if (root != null) {
-            val parentPath = parent.absolutePath.trimEnd('/')
-            // 合集直接挂在扫描根下：没有分类层
-            if (parentPath == root || dir.absolutePath.trimEnd('/') == root) return null
-        } else if (!looksLikeCategory(parent)) {
-            return null
+        if (root == null) {
+            // 没有根参照（网页端重新分类）：仍然只能看直接父目录
+            val parent = dir.parentFile?.absoluteFile ?: return null
+            if (parent.absolutePath.trimEnd('/').length <= 1) return null
+            if (!looksLikeCategory(parent)) return null
+            return parent.name.trim().takeIf { it.isNotEmpty() && !isJunkDir(it) }
         }
 
-        val name = parent.name.trim()
+        val path = dir.absolutePath.trimEnd('/')
+        if (!path.startsWith("$root/")) return null
+        val segments = path.removePrefix("$root/").split('/')
+        // 只有一层说明合集直接放在扫描根下，没有分类
+        if (segments.size < 2) return null
+
+        val name = segments.first().trim()
         if (name.isEmpty() || isJunkDir(name)) return null
-        if (name.length > MAX_CATEGORY_LEN && root == null) return null
         if (VOLUME_ID.matches(name) || name.lowercase() in SYSTEM_DIRS) return null
         return name
     }

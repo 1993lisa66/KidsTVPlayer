@@ -17,12 +17,35 @@ import com.kidstv.player.util.Formats
 import java.io.File
 
 /**
- * 海报墙的条目：第一张可能是「继续观看」，其余是合集。
- * 两种卡共用同一套外框与文字排版，只是续播卡多了角标和进度。
+ * 海报墙的条目：第一张可能是「继续观看」，其余是合集或（分季剧折叠成的）系列。
+ * 三种卡共用同一套外框与文字排版，只是续播卡多了角标和进度。
  */
 sealed class HomeItem {
     data class Resume(val item: ResumeItem) : HomeItem()
+
     data class Collection(val item: CollectionWithCount) : HomeItem()
+
+    /**
+     * 一部剧的所有季折叠成的一张卡。
+     *
+     * 季仍然是独立的合集（封面 / 进度 / 分类都挂在季上），这里只是展示层的聚合，
+     * 点进去再选季。
+     */
+    data class Series(
+        val title: String,
+        val seasons: List<CollectionWithCount>
+    ) : HomeItem() {
+        val episodeCount: Int get() = seasons.sumOf { it.itemCount }
+
+        val poster: String?
+            get() = seasons.asSequence()
+                .mapNotNull { it.collection.posterPath?.takeIf { p -> p.isNotBlank() } }
+                .firstOrNull()
+
+        /** 默认进入哪一季：优先第一季，季号缺失时退回列表第一条 */
+        val firstSeason: CollectionWithCount
+            get() = seasons.minByOrNull { it.collection.season ?: Int.MAX_VALUE } ?: seasons.first()
+    }
 }
 
 /**
@@ -30,12 +53,13 @@ sealed class HomeItem {
  */
 class CollectionAdapter(
     private val onCollection: (CollectionWithCount) -> Unit,
+    private val onSeries: (HomeItem.Series) -> Unit,
     private val onResume: (ResumeItem) -> Unit
 ) : ListAdapter<HomeItem, RecyclerView.ViewHolder>(DIFF) {
 
     override fun getItemViewType(position: Int): Int = when (getItem(position)) {
         is HomeItem.Resume -> TYPE_RESUME
-        is HomeItem.Collection -> TYPE_COLLECTION
+        else -> TYPE_COLLECTION
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -43,14 +67,15 @@ class CollectionAdapter(
         return if (viewType == TYPE_RESUME) {
             ResumeVH(ItemResumeBinding.inflate(inflater, parent, false), onResume)
         } else {
-            VH(ItemCollectionBinding.inflate(inflater, parent, false), onCollection)
+            VH(ItemCollectionBinding.inflate(inflater, parent, false), onCollection, onSeries)
         }
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val entry = getItem(position)) {
             is HomeItem.Resume -> (holder as ResumeVH).bind(entry.item)
-            is HomeItem.Collection -> (holder as VH).bind(entry.item)
+            is HomeItem.Collection -> (holder as VH).bind(entry)
+            is HomeItem.Series -> (holder as VH).bind(entry)
         }
     }
 
@@ -79,22 +104,36 @@ class CollectionAdapter(
         }
     }
 
-    /** 合集卡：封面 + 标题 + 集数 */
+    /** 合集卡 / 系列卡：封面 + 标题 + 集数 */
     class VH(
         private val binding: ItemCollectionBinding,
-        private val onClick: (CollectionWithCount) -> Unit
+        private val onCollection: (CollectionWithCount) -> Unit,
+        private val onSeries: (HomeItem.Series) -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(item: CollectionWithCount) {
+        fun bind(item: HomeItem) {
             val context = binding.root.context
-            binding.title.text = item.collection.title.ifBlank {
-                context.getString(R.string.unknown_collection)
+            when (item) {
+                is HomeItem.Collection -> {
+                    binding.title.text = item.item.collection.title.ifBlank {
+                        context.getString(R.string.unknown_collection)
+                    }
+                    binding.subtitle.text = "${item.item.itemCount} 集"
+                    loadPoster(binding.poster, item.item.collection.posterPath)
+                    binding.root.setOnClickListener { onCollection(item.item) }
+                }
+
+                is HomeItem.Series -> {
+                    val seasons = item.seasons.size
+                    binding.title.text = item.title
+                    // 「10 季 · 262 集」：一眼看出这是一整部剧而不是一季
+                    binding.subtitle.text = "$seasons 季 · ${item.episodeCount} 集"
+                    loadPoster(binding.poster, item.poster)
+                    binding.root.setOnClickListener { onSeries(item) }
+                }
+
+                is HomeItem.Resume -> return
             }
-            binding.subtitle.text = "${item.itemCount} 集"
-
-            loadPoster(binding.poster, item.collection.posterPath)
-
-            binding.root.setOnClickListener { onClick(item) }
             binding.root.onFocusChangeListener = focusScale(binding.root)
         }
     }
@@ -183,6 +222,9 @@ class CollectionAdapter(
 
                 oldItem is HomeItem.Collection && newItem is HomeItem.Collection ->
                     oldItem.item.collection.id == newItem.item.collection.id
+
+                oldItem is HomeItem.Series && newItem is HomeItem.Series ->
+                    oldItem.title == newItem.title
 
                 else -> false
             }

@@ -25,8 +25,22 @@ data class CollectionEntity(
      * 分类标签。为空表示还没分类（刮削结束后自动打标）；
      * 家长在网页端手工选过之后就不再被自动覆盖。
      */
-    val category: String? = null
-)
+    val category: String? = null,
+    /**
+     * 同属一部剧的统一名字，只在分季剧上有值：
+     * `汪汪队立大功` 的十季共用它，首页据此把十张卡折成一张。
+     *
+     * 合集本身仍然是「一个季」，播放进度、封面、分类都挂在季上，
+     * 所以下面 [season] 一定要和它成对出现。
+     */
+    val seriesTitle: String? = null,
+    /** 季号（1 起）。非分季剧为空 */
+    val season: Int? = null
+) {
+    /** 季标题：「第 3 季」；非分季剧为空串 */
+    val seasonLabel: String
+        get() = season?.let { "第 $it 季" } ?: ""
+}
 
 /**
  * 单个媒体文件（一集或一部电影）。

@@ -9,6 +9,7 @@ import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.scan.LibraryLayout
 import com.kidstv.player.scrape.CategoryClassifier
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 /**
  * 媒体库仓库：UI / 扫描 / 刮削三方共用的唯一数据入口。
@@ -80,16 +81,44 @@ class MediaRepository(
      * @param category 目录结构给出的分类（一级目录名）。非空时以目录为准回写，
      *                因为「分类 = 目录」是家长定的规则，重扫后必须保持一致；
      *                为空则保持原值不变，留给关键词分类器兜底。
+     * @param seriesTitle 分季剧的统一剧名；非分季剧传 null
+     * @param season 季号；与 [seriesTitle] 成对出现
      */
-    suspend fun ensureCollection(dirPath: String?, title: String, category: String? = null): Long {
+    suspend fun ensureCollection(
+        dirPath: String?,
+        title: String,
+        category: String? = null,
+        seriesTitle: String? = null,
+        season: Int? = null
+    ): Long {
         val existing = if (!dirPath.isNullOrBlank()) collectionDao.byDir(dirPath) else null
         if (existing != null) {
             // 命名规则升级后要回写旧记录，否则历史数据会一直沿用老名字
             if (existing.title != title) collectionDao.updateTitle(existing.id, title)
+            if (existing.seriesTitle != seriesTitle || existing.season != season) {
+                collectionDao.updateSeries(existing.id, seriesTitle, season)
+            }
             if (!category.isNullOrBlank() && existing.category != category) {
                 collectionDao.updateCategory(existing.id, category)
             }
             return existing.id
+        }
+
+        /*
+         * 目录被家长整理过：`汪汪队立大功 第3季 4K/` → `汪汪队立大功/第3季/`。
+         * 路径变了，byDir 查不到；如果这时新建合集，封面、分类、播放进度会全部断掉
+         * （旧合集随后被当成空合集清掉）。按「剧名 + 季号」认回旧记录，只更新路径。
+         *
+         * 只有旧路径确实已经不存在时才认，避免两部同名剧互相抢记录。
+         */
+        if (seriesTitle != null && season != null) {
+            val relocated = collectionDao.bySeriesSeason(seriesTitle, season)
+                ?.takeIf { it.dirPath.isNullOrBlank() || !File(it.dirPath).exists() }
+            if (relocated != null) {
+                collectionDao.updateDir(relocated.id, dirPath.orEmpty(), title)
+                if (!category.isNullOrBlank()) collectionDao.updateCategory(relocated.id, category)
+                return relocated.id
+            }
         }
 
         val byTitle = collectionDao.byTitle(title)
@@ -100,9 +129,68 @@ class MediaRepository(
                 title = title,
                 dirPath = dirPath?.takeIf { it.isNotBlank() },
                 category = category?.takeIf { it.isNotBlank() },
+                seriesTitle = seriesTitle?.takeIf { it.isNotBlank() },
+                season = season,
                 sortOrder = 0
             )
         )
+    }
+
+    /** 同一部剧的所有季，按季号升序 */
+    suspend fun seriesCollections(seriesTitle: String): List<CollectionEntity> =
+        collectionDao.bySeries(seriesTitle)
+
+    /** 系列里最近看过的那一季，进详情页时默认停在这里 */
+    suspend fun lastPlayedSeason(collectionIds: List<Long>): Long? =
+        if (collectionIds.isEmpty()) null else mediaDao.lastPlayedCollection(collectionIds)
+
+    /** 整个系列的集数 / 已看集数 */
+    suspend fun seriesCounts(collectionIds: List<Long>): Pair<Int, Int> {
+        if (collectionIds.isEmpty()) return 0 to 0
+        return mediaDao.countOnlineIn(collectionIds) to mediaDao.countWatchedIn(collectionIds)
+    }
+
+    /**
+     * 找「同一个文件挪了位置」的旧记录，用来复用 id 保住播放进度。
+     *
+     * 认领条件：文件名相同、旧路径对应的文件已经不存在（说明这个文件确实被移走了）、
+     * 且这条旧记录本次扫描还没被别的文件认领过（[excludeIds] 由调用方维护）。
+     */
+    suspend fun movedMedia(file: File, excludeIds: Set<Long>): MediaItemEntity? {
+        if (file.length() <= 0L) return null
+        return mediaDao.movedCandidates(file.length(), file.lastModified())
+            .firstOrNull {
+                it.id !in excludeIds &&
+                    File(it.filePath).name == file.name &&
+                    !File(it.filePath).exists()
+            }
+    }
+
+    /**
+     * 合并「同一个文件在库里存了两条」的历史记录。
+     *
+     * 目录整理（`第1季 4K/` → `汪队/第1季/`）时路径一变，id 就变，如果升级前那次扫描
+     * 没认回旧行，库里会留下一条离线的旧记录和一条在线的新记录。旧记录里可能有家长
+     * 陪看时留下的进度和封面，直接删掉太可惜，这里先并到新记录上再删旧行。
+     *
+     * 只在扫描结束后跑一次，且只处理「离线 + 在线指纹完全相同」的组合，
+     * 正常的拔盘离线不会命中（在线列表里找不到同名同大小的那一行）。
+     */
+    suspend fun healMovedDuplicates(): Int {
+        val offline = mediaDao.offlineItems()
+        if (offline.isEmpty()) return 0
+        var healed = 0
+        offline.forEach { old ->
+            val live = mediaDao.onlineByFingerprint(old.fileSize, old.fileModified)
+                .firstOrNull { File(it.filePath).name == File(old.filePath).name }
+                ?: return@forEach
+            if (old.positionMs > 0 || old.lastPlayedAt > 0) {
+                mediaDao.adoptProgress(live.id, old.positionMs, old.lastPlayedAt, old.posterPath)
+            }
+            mediaDao.delete(old.id)
+            healed++
+        }
+        return healed
     }
 
     suspend fun itemCount(collectionId: Long): Int = collectionDao.itemCount(collectionId)

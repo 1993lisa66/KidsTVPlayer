@@ -109,6 +109,31 @@
     </LinearLayout>
 
     <!--
+        分季剧的季标签条：只在同系列有两季以上时显示。
+        放在按钮行下面、列表上面——视觉顺序是「标题 → 操作 → 换季 → 选集」，
+        遥控器上下键也顺着这个顺序走。
+    -->
+    <HorizontalScrollView
+        android:id="@+id/season_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="false"
+        android:paddingStart="44dp"
+        android:paddingEnd="44dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/season_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <!--
         clipToPadding 必须为 true：这台 Android 9 固件上 clipChildren="true" 并不裁剪
         列表项，向上滚动的行会直接画到上面的按钮行上（表现为"内容遮挡按钮"）。
         打开 clipToPadding 后裁剪边界回到 padding 盒，列表被整齐裁在按钮行下方。

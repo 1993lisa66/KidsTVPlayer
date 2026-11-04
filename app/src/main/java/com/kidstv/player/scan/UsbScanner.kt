@@ -85,6 +85,14 @@ class UsbScanner(
         // 同一目录下的文件共享合集，缓存掉重复的 ensureCollection 查询
         val collectionCache = HashMap<String, Long>()
 
+        // 目录级的「剧名 + 季号」解析结果。seasonOf 要 listFiles 判断父目录是不是剧名层，
+        // 一季 27 集不能每次都看一遍目录
+        val namingCache = HashMap<String, LibraryLayout.Seasoning>()
+
+        // 已经复用过的旧记录 id：U 盘上挪一个文件后按指纹认回旧行，
+        // 同一个旧行只能被一个文件认领，否则两集播放进度会互相覆盖
+        val reusedIds = HashSet<Long>()
+
         // 已处理过封面的合集：21 个合集只需导入 21 次，而不是每个视频都去找一遍图
         val coverChecked = HashSet<Long>()
         var covers = 0
@@ -99,14 +107,19 @@ class UsbScanner(
             walk(root).forEach { file ->
                 runCatching {
                     val dirPath = file.parent ?: ""
-                    val existing = repository.mediaByPath(file.absolutePath)
                     val parsed = FilenameParser.parse(file.name)
                     // 目录即分类：<根>/<分类>/<合集>/<集>.mp4
                     val dirCategory = LibraryLayout.categoryOf(dirPath, root.absolutePath)
+                    // 分季剧：<分类>/<剧名>/<第N季>/ 或平铺的 <分类>/<剧名 第N季>/
+                    val naming = namingCache.getOrPut(dirPath) {
+                        LibraryLayout.seasonOf(dirPath, root.absolutePath)
+                    }
                     val collectionId = collectionCache[dirPath] ?: repository.ensureCollection(
                         dirPath,
                         FilenameParser.collectionTitleFromDir(dirPath, parsed.title),
-                        dirCategory
+                        dirCategory,
+                        naming.seriesTitle,
+                        naming.season
                     ).also { collectionCache[dirPath] = it }
 
                     // 合集封面：目录里的 poster.jpg / cover.png，扫完就能显示，不用等刮削
@@ -116,7 +129,15 @@ class UsbScanner(
                         covers++
                     }
 
-                    pending.add(toEntity(file, parsed, collectionId, existing).also { seenIds.add(it.id) })
+                    // 先按路径找自己；找不到说明文件被挪过位置（整理目录 / 换盘），
+                    // 再按「大小 + 修改时间」找回原记录，复用 id 保住播放进度
+                    val existing = repository.mediaByPath(file.absolutePath)
+                        ?: repository.movedMedia(file, reusedIds)?.also { reusedIds.add(it.id) }
+
+                    pending.add(
+                        toEntity(file, parsed, collectionId, existing, naming, existing?.id)
+                            .also { seenIds.add(it.id) }
+                    )
                     found++
                 }
                 if (pending.size >= BATCH_SIZE) {
@@ -129,6 +150,9 @@ class UsbScanner(
 
         repository.refreshOnlineState(seenIds.toList())
         repository.cleanupEmptyCollections()
+        // 目录整理过（平铺 → 剧名/季）：把重复的旧记录并回去，进度和封面不白丢
+        val healed = repository.healMovedDuplicates()
+        if (healed > 0) Log.i(TAG, "合并目录移动产生的重复记录 $healed 条")
         _state.value = ScanState.Done(found, added, skipped)
         Log.i(
             TAG,
@@ -195,18 +219,27 @@ class UsbScanner(
         return true
     }
 
+    /**
+     * @param existing 同一文件的历史记录（按路径命中，或按指纹认回的移动文件）
+     * @param naming 所在目录的剧/季归属
+     * @param reuseId 沿用历史记录的 id。**不能省略**：id 里带路径，文件一挪位置就变，
+     *                不沿用的话播放进度、已看完标记会全部重新开始
+     */
     private fun toEntity(
         file: File,
-        parsed: com.kidstv.player.scan.ParsedName,
+        parsed: ParsedName,
         collectionId: Long,
-        existing: MediaItemEntity?
+        existing: MediaItemEntity?,
+        naming: LibraryLayout.Seasoning,
+        reuseId: Long?
     ): MediaItemEntity = MediaItemEntity(
-        id = mediaId(file.absolutePath, file.length(), file.lastModified()),
+        id = reuseId ?: mediaId(file.absolutePath, file.length(), file.lastModified()),
         collectionId = collectionId,
         title = parsed.title,
         year = parsed.year ?: existing?.year,
         overview = existing?.overview,
-        season = parsed.season ?: existing?.season,
+        // 季号以目录为准：分季目录里所有文件都属于这一季，文件名里的季号往往是错的
+        season = naming.season ?: parsed.season ?: existing?.season,
         episode = parsed.episode ?: existing?.episode,
         filePath = file.absolutePath,
         fileSize = file.length(),
@@ -217,6 +250,7 @@ class UsbScanner(
         height = existing?.height ?: 0,
         durationMs = existing?.durationMs ?: 0L,
         positionMs = existing?.positionMs ?: 0L,
+        lastPlayedAt = existing?.lastPlayedAt ?: 0L,
         offline = false,
         scraped = existing?.scraped ?: false,
         tmdbId = existing?.tmdbId

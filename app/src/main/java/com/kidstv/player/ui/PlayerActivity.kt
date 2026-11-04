@@ -430,7 +430,39 @@ class PlayerActivity : AppCompatActivity() {
         val index = list.indexOfFirst { it.id == current.id }
         if (index < 0) return null
         // 中间某一集被删了（U 盘上文件没了）就跳过它，而不是停在错误页
-        return list.drop(index + 1).firstOrNull { File(it.filePath).exists() }
+        list.drop(index + 1).firstOrNull { File(it.filePath).exists() }?.let { return it }
+        // 本季播完：接着播下一季第一集，整部剧一口气看下去
+        return nextSeasonFirstEpisode()
+    }
+
+    /**
+     * 下一季的第一集。
+     *
+     * 分季剧每季集号都从 001 重新开始，本季末尾在三季里就是「没有下一集」，
+     * 以前会直接退出播放回到列表——孩子得自己找到下一季再点进去。
+     * 这里按季号顺序找下一个还有文件的季，并把 [collectionId] 一起切过去，
+     * 否则下一集播完时又会回到旧季里找「下一集」。
+     */
+    private suspend fun nextSeasonFirstEpisode(): MediaItemEntity? {
+        val current = ServiceLocator.repository.collection(collectionId) ?: return null
+        val series = current.seriesTitle?.takeIf { it.isNotBlank() } ?: return null
+        val season = current.season ?: return null
+
+        val candidates = ServiceLocator.repository.seriesCollections(series)
+            .filter { (it.season ?: 0) > season }
+            .sortedBy { it.season }
+
+        for (candidate in candidates) {
+            val first = runCatching { ServiceLocator.repository.collectionMedia(candidate.id) }
+                .getOrNull()
+                ?.sortedWith(NaturalOrder.byFileName)
+                ?.firstOrNull { File(it.filePath).exists() }
+                ?: continue
+            Log.i(TAG, "本季播完，接下一季「${candidate.title}」")
+            collectionId = candidate.id
+            return first
+        }
+        return null
     }
 
     private fun switchTo(next: MediaItemEntity) {

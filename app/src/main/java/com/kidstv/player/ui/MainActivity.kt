@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val adapter = CollectionAdapter(
         onCollection = { openCollection(it) },
+        onSeries = { openSeries(it) },
         onResume = { resumeLastPlayed(it) }
     )
 
@@ -437,7 +438,30 @@ class MainActivity : AppCompatActivity() {
         // 续播卡排在列表最前面，只出现在「全部」下；切到具体分类时让位给海报墙
         val items = mutableListOf<HomeItem>()
         resumeItem?.takeIf { selectedCategory == null }?.let { items.add(HomeItem.Resume(it)) }
-        filtered.forEach { items.add(HomeItem.Collection(it)) }
+
+        /*
+         * 分季剧折叠：汪汪队十季散在墙上就是十张几乎一样的卡，孩子要自己记住看到第几季。
+         * 同系列的季合成一张，位置取该系列第一次出现的地方；只有一季的剧不折叠，
+         * 免得「第1季」这个信息从卡名上消失。
+         */
+        val emitted = HashSet<String>()
+        filtered.forEach { entry ->
+            val series = entry.collection.seriesTitle?.takeIf { it.isNotBlank() }
+            if (series == null) {
+                items.add(HomeItem.Collection(entry))
+                return@forEach
+            }
+            if (!emitted.add(series)) return@forEach
+            val group = filtered
+                .filter { it.collection.seriesTitle == series }
+                .sortedBy { it.collection.season ?: Int.MAX_VALUE }
+            if (group.size >= 2) {
+                items.add(HomeItem.Series(series, group))
+            } else {
+                items.add(HomeItem.Collection(entry))
+            }
+        }
+
         visibleCount = items.size
         adapter.submitList(items)
         updateEmpty()
@@ -554,6 +578,15 @@ class MainActivity : AppCompatActivity() {
         startActivity(
             Intent(this, EpisodesActivity::class.java)
                 .putExtra(EpisodesActivity.EXTRA_COLLECTION_ID, item.collection.id)
+        )
+    }
+
+    /** 分季剧：先给一个季做入口，具体进哪一季由详情页按「最近看的季」决定 */
+    private fun openSeries(item: HomeItem.Series) {
+        startActivity(
+            Intent(this, EpisodesActivity::class.java)
+                .putExtra(EpisodesActivity.EXTRA_COLLECTION_ID, item.firstSeason.collection.id)
+                .putExtra(EpisodesActivity.EXTRA_SERIES_TITLE, item.title)
         )
     }
 
