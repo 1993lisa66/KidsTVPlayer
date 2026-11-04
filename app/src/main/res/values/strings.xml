@@ -138,6 +138,7 @@
     <string name="player_osd_slow">慢放 %1$s</string>
     <string name="player_osd_normal_speed">恢复正常速度</string>
     <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停</string>
+    <string name="player_next_episode">下一集 · %1$s</string>
     <string name="parent_web_hint">用手机或电脑连同一个 Wi-Fi，浏览器打开：</string>
     <string name="parent_web_code">访问码：%1$s</string>
     <string name="parent_web_scope">网页端可设置 TMDB Key、精确分钟数、答错冷却、媒体目录、家长 PIN，以及给合集手动分类。</string>

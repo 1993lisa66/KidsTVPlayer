@@ -335,6 +335,8 @@ class MainActivity : AppCompatActivity() {
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_MEDIA_ID, item.media.id)
+                // 从首页续播同样要能连播下一集
+                .putExtra(PlayerActivity.EXTRA_COLLECTION_ID, item.media.collectionId ?: 0L)
         )
     }
 

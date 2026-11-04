@@ -25,6 +25,7 @@ import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
 import com.kidstv.player.util.Formats
+import com.kidstv.player.util.NaturalOrder
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import com.kidstv.player.watch.WatchTimerService
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -53,6 +55,20 @@ class PlayerActivity : AppCompatActivity() {
      * 只有进度记忆是本会话内的，强退后不保留。
      */
     private var directPath: String? = null
+
+    /**
+     * 自动连播所属的合集。0 表示不连播（Alist 浏览点播）。
+     *
+     * 播完一集接着播下一集是这个场景的默认期待：孩子看的是连续剧集，
+     * 播完一集就被踢回列表、让他自己再找下一集，体验很差。
+     */
+    private var collectionId = 0L
+
+    /** 切换集数时防止 STATE_ENDED 重复触发（重建播放器期间还会再回调一次） */
+    private var switching = false
+
+    /** 连播提示：等画面出来（STATE_READY）再显示，起播阶段会被清掉 */
+    private var pendingNextTitle: String? = null
 
     private var savedPosition = 0L
     private var progressJob: Job? = null
@@ -98,6 +114,10 @@ class PlayerActivity : AppCompatActivity() {
             item = media
             directPath = remotePath
             savedPosition = resumePositionOf(media)
+            // 合集页会显式带着 id 过来；从首页「继续观看」进来时没有，
+            // 就回落到这一集自己所属的合集，两种入口都能连播。
+            collectionId = intent.getLongExtra(EXTRA_COLLECTION_ID, 0L)
+                .takeIf { it != 0L } ?: media?.collectionId ?: 0L
 
             // 已处于休息状态时不再起播，直接回到遮罩
             val activeRest = WatchController.state.value.restReason
@@ -260,12 +280,20 @@ class PlayerActivity : AppCompatActivity() {
                                 ServiceLocator.repository.saveDuration(mediaId, duration)
                             }
                         }
+                        // 自动连播：画面出来了才提示「下一集 · xxx」
+                        pendingNextTitle?.let { title ->
+                            pendingNextTitle = null
+                            showOsd(
+                                getString(R.string.player_next_episode, title),
+                                currentTimeLabel(),
+                                2_600
+                            )
+                        }
                     }
 
                     Player.STATE_ENDED -> {
                         // 播完了：savePosition 会把进度归一成 0（下次从头播），避免把片尾位置存进库
-                        savePosition()
-                        finish()
+                        onEpisodeFinished()
                     }
                 }
             }
@@ -346,14 +374,73 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun savePosition() {
         val exo = player
+        val ended = exo?.playbackState == Player.STATE_ENDED
         // 播到结尾时 currentPosition 就是 duration，原样存库会让下次起播直接落在片尾
         val position = normalizePosition(exo, exo?.currentPosition ?: savedPosition)
         savedPosition = position
         // 直连点播只记住本次会话的位置（答完题续播要用），不落库
         val mediaId = item?.id ?: return
+        // 刚起播就退出（连播切过去一秒又返回、误点等）不写库：
+        // 写个 0 进去会让这一集变成「已看完」，而孩子一秒钟都没看。
+        if (!ended && position < MIN_PROGRESS_MS) return
         ServiceLocator.appScope.launch(Dispatchers.IO) {
             ServiceLocator.repository.saveProgress(mediaId, position)
         }
+    }
+
+    // ---------- 自动连播 ----------
+
+    /**
+     * 一集播完了。
+     *
+     * 合集里还有下一集就接着播，不再退回列表——孩子看的是连续剧集，
+     * 每集结束都要自己再找一次下一集，体验很差。末尾 / 单集 / Alist 点播维持原行为（退出）。
+     */
+    private fun onEpisodeFinished() {
+        if (switching) return
+        // 先把这一集标记为「看完」（进度归一成 0），再谈下一集
+        savePosition()
+
+        if (collectionId == 0L || WatchController.state.value.restReason != null) {
+            // 没有合集（Alist 点播）或者正处在休息状态：不接力，直接退出
+            finish()
+            return
+        }
+
+        switching = true
+        lifecycleScope.launch {
+            val next = withContext(Dispatchers.IO) { nextEpisode() }
+            if (next == null || isFinishing || isDestroyed) {
+                switching = false
+                finish()
+                return@launch
+            }
+            Log.i(TAG, "自动连播「${next.displayTitle}」id=${next.id}")
+            switchTo(next)
+        }
+    }
+
+    /** 合集内的下一集：按列表顺序往下找第一个还在盘上的文件 */
+    private suspend fun nextEpisode(): MediaItemEntity? {
+        val current = item ?: return null
+        val raw = runCatching { ServiceLocator.repository.collectionMedia(collectionId) }
+            .getOrNull() ?: return null
+        // 与合集页用同一个排序，保证「看到的顺序」就是「播的顺序」
+        val list = raw.sortedWith(NaturalOrder.byFileName)
+        val index = list.indexOfFirst { it.id == current.id }
+        if (index < 0) return null
+        // 中间某一集被删了（U 盘上文件没了）就跳过它，而不是停在错误页
+        return list.drop(index + 1).firstOrNull { File(it.filePath).exists() }
+    }
+
+    private fun switchTo(next: MediaItemEntity) {
+        item = next
+        directPath = null
+        savedPosition = resumePositionOf(next)
+        // 起播时 OSD 会被 STATE_READY 清掉，标题留到画面出来那一刻再显示
+        pendingNextTitle = next.displayTitle
+        playFrom(savedPosition)
+        switching = false
     }
 
     private fun releasePlayer() {
@@ -544,6 +631,9 @@ class PlayerActivity : AppCompatActivity() {
         const val TAG = "KidsTV"
         const val EXTRA_MEDIA_ID = "extra_media_id"
 
+        /** 所属合集：有值则播完自动接着播下一集 */
+        const val EXTRA_COLLECTION_ID = "extra_collection_id"
+
         /** Alist 网盘浏览点播：值是在 Alist 内的绝对路径，不经过媒体库 */
         const val EXTRA_REMOTE_PATH = "extra_remote_path"
 
@@ -556,6 +646,9 @@ class PlayerActivity : AppCompatActivity() {
          * 存下来只会让下次点开进去就结束，所以一律当作看完了，从头播。
          */
         private const val TAIL_GUARD_MS = 5_000L
+
+        /** 不足这个时长就退出，不算「看过」，不写进库（否则会被标成已看完） */
+        private const val MIN_PROGRESS_MS = 5_000L
 
         /**
          * 固定 UA。部分网盘（阿里云盘 / 夸克等）通过 302 跳到上游后会校验 UA，

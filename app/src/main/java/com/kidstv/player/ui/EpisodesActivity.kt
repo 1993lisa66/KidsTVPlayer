@@ -20,6 +20,7 @@ import com.kidstv.player.databinding.ActivityEpisodesBinding
 import com.kidstv.player.scrape.CoverHelper
 import com.kidstv.player.util.Formats
 import com.kidstv.player.util.GridSpacingItemDecoration
+import com.kidstv.player.util.NaturalOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,11 +155,13 @@ class EpisodesActivity : AppCompatActivity() {
     private fun observeEpisodes() {
         lifecycleScope.launch {
             ServiceLocator.repository.observeEpisodes(collectionId).collect { list ->
-                episodes = list
+                // 数据库按 season/episode 排，刮削改写过集号时会乱；改按文件名自然序，
+                // 这样「列表顺序」和「自动连播顺序」永远一致（01 → 02 → … → 46）
+                episodes = list.sortedWith(NaturalOrder.byFileName)
                 submit()
-                val total = list.size
+                val total = episodes.size
                 // 看完的集进度已被归一成 0，靠 finished 一起统计，否则「已看 N 集」会凭空变少
-                val watched = list.count { it.positionMs > 5_000L || it.finished }
+                val watched = episodes.count { it.positionMs > 5_000L || it.finished }
                 binding.meta.text = "$total 集 · 已看 $watched 集"
 
                 // 只在首次加载时定位焦点。之前每次数据库变更（刮削写库很频繁）都会把
@@ -175,6 +178,8 @@ class EpisodesActivity : AppCompatActivity() {
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_MEDIA_ID, item.id)
+                // 带上合集 id：一集播完自动接下一集，不退回列表
+                .putExtra(PlayerActivity.EXTRA_COLLECTION_ID, collectionId)
         )
     }
 

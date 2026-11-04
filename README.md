@@ -289,7 +289,7 @@ app/src/main/java/com/kidstv/player/
 │   ├── EpisodeAdapter.kt        列表样式
 │   ├── EpisodeCardAdapter.kt    卡片样式（16:9 缩略图）
 │   ├── CollectionAdapter.kt     海报墙卡片（16:9 缩略图）
-│   ├── PlayerActivity.kt        Media3 播放 + 快进快退 + 倍速 + 进度记忆
+│   ├── PlayerActivity.kt        Media3 播放 + 快进快退 + 倍速 + 进度记忆 + 自动连播
 │   ├── RestOverlayActivity.kt   休息插画轮播，长按 OK 才出题 / 每日锁定
 │   ├── MathChallengeDialog.kt   家长验证面板：算术题 + 3×4 屏幕数字键盘
 │   ├── ParentSettingsActivity.kt家长设置（PIN 门禁 + 左右键档位）
@@ -299,7 +299,7 @@ app/src/main/java/com/kidstv/player/
 │   ├── PinDialog.kt             3×4 屏幕数字键盘 PIN 面板
 │   ├── NumberInputDialog.kt     （已删除，数值改由网页端输入）
 │   └── widget/RoundedTopImageView.kt  只圆上面两个角的海报 ImageView（clipPath）
-└── util/                        时间格式化、网格间距
+└── util/                        时间格式化、网格间距、文件名自然序（NaturalOrder）
 
 app/src/main/assets/web/index.html    局域网控制台（单文件，深色移动端布局）
 app/src/main/assets/web/files.html    独立文件管理页（浏览/上传/新建/改名/移动/删除/重扫）
@@ -356,6 +356,7 @@ python -m edge_tts --voice zh-CN-XiaoxiaoNeural --rate=-5% \
 - [x] 插 U 盘 → 自动扫描 → 海报墙出现合集（783 个可读文件 / 4.96 秒，跳过 133 个系统层不可读条目）
 - [x] 点击合集 → 集数列表 → 播放 1080p MP4 流畅（`avc1.640028` 硬解）
 - [x] 播放进度记忆（列表显示 `00:33 / 20:34`，退出重进续播）
+- [x] 自动连播：一集播完直接接下一集（46 → 47 → 48），末集播完才退回列表
 - [x] 播满时长 → 停播 + 全黑遮罩 + 大字号算术题
 - [x] 遥控器数字键直输答案，答对 → 解锁并从 `58.169s` 断点续播
 - [x] 按 Back 无效（遮罩内拦截）
@@ -614,3 +615,33 @@ python -m edge_tts --voice zh-CN-XiaoxiaoNeural --rate=-5% \
 - 合集页 95 集里 3 集显示「已看完」，与日志里播完的 3 条一一对应
 - 休息页截图：整屏只有插画，无任何文字
 - `input keyevent --longpress 23` → 弹出「家长验证 / 77 − 22 = ?」→ 方向键输入 55 → 确定 → 面板关闭并回到 `PlayerActivity`，`起播 from=119451ms` 续播成功
+
+### 第十一轮迭代（自动连播）
+
+**问题**：合集里一集播完就退回合集页，得自己再找下一集。孩子看的全是连续剧集，每集结束都要重新点一次，体验很差。
+
+**改法**
+
+- `PlayerActivity` 新增 `EXTRA_COLLECTION_ID`，`STATE_ENDED` 不再无条件 `finish()`：有合集就查列表、找当前集的下一条接着播，末集 / 单集 / Alist 网盘点播才退回。
+- 两条入口都带上合集 id：合集页 `openPlayer()` 显式传；首页「继续观看」卡没有这个 extra，就回落到 `media.collectionId`，同样能连播。
+- 下一集若在盘上已不存在（`File.exists()` 为 false）自动跳过，不会停在错误页。
+- 切集时先 `savePosition()` 把上一集标记为看完，再重建播放器；`switching` 标志防止重建期间 `STATE_ENDED` 重复触发。
+- 正在休息（遮罩已弹出）时不接力，直接退出——解锁后从列表点进去。
+
+**顺带发现并修掉的排序问题**
+
+第一次实测连播时，第 2 集播完直接跳到了第 46 集。根因：合集列表 / 连播都用 `ORDER BY season ASC, episode ASC, title ASC`，而集号是从文件名猜的，刮削（TMDB / NFO）改写或清空 `episode` 之后，顺序就散了。
+
+新增 `util/NaturalOrder.kt`：按**文件名**做自然序（`02_x` 排在 `10_y` 前，数字段按数值比而不是字符串比）。合集页列表与自动连播共用同一个比较器，保证「看到的顺序」就是「播的顺序」，也让列表恢复成 01 → 02 → … → 56。
+
+**另一个小瑕疵**
+
+刚切到下一集、一两秒内又退出时，`savePosition()` 会把 `positionMs = 0` 写进库，配合 `finished` 判定（`positionMs = 0 且播过`）就会把这一集错标成「已看完」。现在不足 5 秒且不是正常播放结束时**不写库**（与列表「已看完」的 5 秒阈值一致）。
+
+**真机验证（MiTV）**
+
+- 首页续播卡进第 46 集 → 快进到片尾 → `自动连播「YOYOMAN小学堂」`，`起播 ... 47_【碰碰狐PINKFONG X YOYOMAN】 YOYOMAN小学堂.mp4 from=0ms`
+- 合集页进第 3 集 → 播完 → `自动连播「Fun with Phonics」`（04_…mp4）
+- 再验证一次：04 播完 → `自动连播「Sing Phonics songs !」`（05_…mp4）
+- 合集页排序恢复：第 1 集 `A`、第 2 集 `ABC體操兒歌合集`、第 3 集 `鯊魚家族的英文字母躲貓貓`、第 4 集 `Fun with Phonics`（此前 02 之后会跳到 46）
+- 媒体库未受影响：89 个合集 / 1674 个视频
