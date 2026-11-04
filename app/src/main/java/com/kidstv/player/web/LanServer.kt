@@ -130,7 +130,12 @@ class LanServer(
         val path = request.path
 
         if (path == "/" || path == "/index.html") {
-            respond(socket, 200, "text/html; charset=utf-8", loadConsole())
+            respond(socket, 200, "text/html; charset=utf-8", loadAsset("web/index.html", CONSOLE_FALLBACK))
+            return
+        }
+        // 独立的文件管理页：家长在控制台点「浏览目录」会新开一个标签页打开它
+        if (path == "/files" || path == "/files.html") {
+            respond(socket, 200, "text/html; charset=utf-8", loadAsset("web/files.html", FILES_FALLBACK))
             return
         }
         if (path == "/favicon.ico") {
@@ -486,11 +491,9 @@ class LanServer(
     // HTTP 基础设施
     // ------------------------------------------------------------------
 
-    private fun loadConsole(): String = runCatching {
-        context.assets.open("web/index.html").bufferedReader().use { it.readText() }
-    }.getOrElse {
-        "<!doctype html><meta charset=utf-8><h1>控制台资源缺失</h1>"
-    }
+    private fun loadAsset(name: String, fallback: String): String = runCatching {
+        context.assets.open(name).bufferedReader().use { it.readText() }
+    }.getOrElse { fallback }
 
     private fun scanName(state: ScanState): String = when (state) {
         is ScanState.Idle -> "idle"
@@ -557,8 +560,13 @@ class LanServer(
         }
 
         val length = headers["content-length"]?.toLongOrNull() ?: 0L
-        // 只把表单量级的 body 读进内存；上传（几十上百 MB）留给调用方流式处理
-        val form = if (length in 1L..MAX_BODY.toLong()) {
+        val path = target.substringBefore('?')
+
+        // 只把表单量级的 body 读进内存；上传（几十上百 MB）留给调用方流式处理。
+        // 注意：上传接口用 PUT，即使是几十 KB 的小封面也绝不能被当表单读走 ——
+        // 一旦在这里消费掉 body，saveUpload 就只能读到 0 字节并报「传输中断」。
+        val isUpload = method == "PUT" || path == "/api/file/upload"
+        val form = if (!isUpload && length in 1L..MAX_BODY.toLong()) {
             val buffer = ByteArray(length.toInt())
             var read = 0
             while (read < buffer.size) {
@@ -571,7 +579,6 @@ class LanServer(
             emptyMap()
         }
 
-        val path = target.substringBefore('?')
         val query = if (target.contains('?')) parseForm(target.substringAfter('?')) else emptyMap()
         return Request(method, path, query, headers, form, length)
     }
@@ -630,6 +637,9 @@ class LanServer(
         private const val MAX_BODY = 64 * 1024
         private const val MAX_LINE = 8 * 1024
         private val PORT_RANGE = 8900..8906
+
+        private const val CONSOLE_FALLBACK = "<!doctype html><meta charset=utf-8><h1>控制台资源缺失</h1>"
+        private const val FILES_FALLBACK = "<!doctype html><meta charset=utf-8><h1>文件管理资源缺失</h1>"
 
         /** 电视的局域网 IPv4，给家长显示访问地址 */
         fun localIp(): String = runCatching {

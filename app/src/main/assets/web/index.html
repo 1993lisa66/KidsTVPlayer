@@ -54,6 +54,15 @@
   }
   button:active { transform: scale(.985); }
   button.primary { background: var(--accent); color: #04212E; border-color: transparent; font-weight: 600; }
+  /* 用 <a target="_blank"> 而不是 window.open：不会被弹窗拦截，也能中键/新窗口打开 */
+  a.as-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--accent); color: #04212E; border: 1px solid transparent;
+    border-radius: 10px; padding: 11px 16px; font-size: 14px; font-weight: 600;
+    min-height: 42px; text-decoration: none; cursor: pointer;
+  }
+  a.as-btn:hover { filter: brightness(1.06); }
+  a.as-btn:active { transform: scale(.985); }
   button.warn { color: var(--warn); }
   button.ghost { background: transparent; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -77,28 +86,15 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .toast.err { border-color: #6B2B2B; background: #2A1A1A; }
-  /* 文件管理 */
-  .fm-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
-  .fm-tools select { flex: 1; min-width: 148px; width: auto; padding: 9px 10px; font-size: 13px; }
+  /* 文件管理入口 */
   .fm-path { font-size: 12px; color: var(--muted); word-break: break-all; margin: 8px 0 0; }
-  .fm-list {
-    max-height: 380px; overflow: auto; margin-top: 10px;
-    border: 1px solid var(--line); border-radius: 10px;
+  .fm-stat { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .fm-chip {
+    font-size: 11.5px; color: var(--muted); border: 1px solid var(--line);
+    border-radius: 20px; padding: 3px 10px;
   }
-  .fm-row {
-    display: flex; align-items: center; gap: 6px;
-    padding: 9px 10px; border-bottom: 1px solid #1B1E22; font-size: 13px;
-  }
-  .fm-row:last-child { border-bottom: none; }
-  .fm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fm-row.dir .fm-name { color: var(--accent); cursor: pointer; }
-  .fm-size { color: var(--muted); font-size: 11px; flex: none; }
-  .fm-op {
-    background: transparent; border: none; color: var(--muted);
-    padding: 5px 7px; min-height: 0; font-size: 12px; border-radius: 8px;
-  }
-  .fm-op:hover { color: var(--text); background: #1B1F24; }
-  .fm-op.danger { color: #E06C6C; }
+  .fm-chip.on { color: var(--ok); border-color: #2C4A38; }
+  .fm-chip.off { color: var(--warn); border-color: #4A3F22; }
   #login {
     position: fixed; inset: 0; background: rgba(6,7,8,.94);
     display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 40;
@@ -189,21 +185,13 @@
 
   <div class="card">
     <h2>文件管理 <span class="tag" id="fmTag">—</span></h2>
-    <div class="muted">在浏览器里直接给电视上的目录传片、建文件夹、改名、删除。改完点「重扫媒体库」，首页就会刷新。</div>
-    <div class="fm-tools">
-      <select id="fmRoot" onchange="fmJump(this.value)"></select>
-      <button class="ghost" onclick="fmUp()">↑ 上一级</button>
-      <button class="ghost" onclick="fmList()">刷新</button>
-    </div>
+    <div class="muted">在单独的标签页里浏览电视上的目录：上传视频、新建文件夹、重命名、移动、删除，改完一键重扫。电脑上更适合拖拽批量传片，手机上也能用。</div>
+    <div class="fm-stat" id="fmRoots"></div>
     <div class="fm-path" id="fmPath">正在读取存储位置…</div>
-    <div class="fm-tools">
-      <button onclick="fmPickFile()">上传视频 / 封面</button>
-      <button onclick="fmMkdir()">新建文件夹</button>
-      <button class="primary" onclick="runAction('scan')">重扫媒体库</button>
+    <div class="actions">
+      <a class="as-btn" id="fmOpen" href="/files.html" target="_blank" rel="noopener">浏览目录 ↗</a>
+      <button class="ghost" onclick="runAction('scan')">重扫媒体库</button>
     </div>
-    <div class="bar" id="fmBarWrap" style="display:none;margin-top:10px"><i id="fmBar"></i></div>
-    <div class="fm-list" id="fmListBox"><div class="muted" style="padding:12px">读取中…</div></div>
-    <input type="file" id="fmFile" multiple hidden>
   </div>
 
   <div class="card">
@@ -332,7 +320,8 @@ async function submitCode() {
     localStorage.setItem('kidstv_code', CODE);
     hideLogin();
     startPolling();
-    startFileManager();
+    syncFileLink();
+    loadStorageSummary();
   } catch (e) {
     $('loginTip').textContent = '访问码不对，再看看电视屏幕';
   }
@@ -487,214 +476,39 @@ async function browseAlist(path) {
   });
 }
 
-// ---------------------------------------------------------------- 文件管理
-// 浏览 / 上传 / 新建 / 改名 / 移动 / 删除。
-// 这里的路径都来自服务端返回的绝对路径，服务端会再校验一遍沙箱，前端不做安全判断。
+// ---------------------------------------------------------------- 文件管理入口
+// 真正的浏览 / 上传 / 改名 / 移动 / 删除都在独立的 files.html 里（新标签页打开），
+// 这里只保留入口和一眼可见的存储位置信息，控制台页面因此清爽很多。
 
-const FM = { path: '', parent: null, writable: false, entries: [], roots: [] };
-let fmBooted = false;
+let fmLoaded = false;
 
-async function fmBoot() {
+async function loadStorageSummary() {
+  if (fmLoaded) return;
   let r;
   try { r = await api('/api/file/roots'); } catch (e) { return; }
   if (!r.ok) { $('fmPath').textContent = r.error || '读取存储位置失败'; return; }
-  FM.roots = r.roots || [];
-  const sel = $('fmRoot');
-  sel.innerHTML = '';
-  FM.roots.forEach(x => {
-    const o = document.createElement('option');
-    o.value = x.path;
-    o.textContent = x.label + (x.writable ? '' : '（只读）');
-    sel.appendChild(o);
-  });
-  if (FM.roots.length) await fmJump(FM.roots[0].path);
-  else $('fmPath').textContent = '没有可用的存储位置';
-}
-
-async function fmJump(path) {
-  FM.path = path;
-  await fmList();
-}
-
-async function fmList() {
-  if (!FM.path) return;
-  const box = $('fmListBox');
-  let r;
-  try {
-    r = await api('/api/file/list?path=' + encodeURIComponent(FM.path));
-  } catch (e) {
-    box.innerHTML = '<div class="muted" style="padding:12px">访问码已失效，请刷新页面重新输入</div>';
-    return;
-  }
-  if (!r.ok) {
-    const msg = r.error || '列目录失败';
-    box.innerHTML = '<div class="muted" style="padding:12px">' + msg + '</div>';
-    toast(msg, true);
-    return;
-  }
-  FM.path = r.path;
-  FM.parent = r.parent;
-  FM.writable = !!r.writable;
-  FM.entries = r.entries || [];
-  $('fmPath').textContent = r.path;
-  const tag = $('fmTag');
-  tag.textContent = r.writable ? '可写' : '只读';
-  tag.style.color = r.writable ? 'var(--ok)' : 'var(--warn)';
-
-  // 根下拉跟随当前路径（进到子目录时高亮所属的根）
-  const hit = FM.roots.find(x => FM.path === x.path || FM.path.startsWith(x.path + '/'));
-  if (hit) $('fmRoot').value = hit.path;
-
-  fmRender();
-}
-
-function fmRender() {
-  const box = $('fmListBox');
+  fmLoaded = true;
+  const roots = r.roots || [];
+  const box = $('fmRoots');
   box.innerHTML = '';
-  if (!FM.entries.length) {
-    box.innerHTML = '<div class="muted" style="padding:12px">（空目录）</div>';
-    return;
-  }
-  const rootPaths = FM.roots.map(x => x.path);
-  FM.entries.forEach(e => {
-    const row = document.createElement('div');
-    row.className = 'fm-row' + (e.dir ? ' dir' : '');
-
-    const name = document.createElement('div');
-    name.className = 'fm-name';
-    const icon = e.dir ? '📁 ' : e.video ? '🎬 ' : e.image ? '🖼 ' : '📄 ';
-    name.textContent = icon + e.name;
-    if (e.dir) name.onclick = () => fmJump(e.path);
-
-    const size = document.createElement('div');
-    size.className = 'fm-size';
-    size.textContent = e.dir ? '' : fmSize(e.size);
-
-    row.append(name, size);
-
-    if (FM.writable) {
-      const ops = document.createElement('div');
-      ops.style.cssText = 'display:flex;gap:2px;flex:none';
-      ops.appendChild(fmBtn('改名', () => fmRename(e)));
-      ops.appendChild(fmBtn('移动', () => fmMove(e)));
-      if (rootPaths.indexOf(e.path) < 0) {
-        ops.appendChild(fmBtn('删除', () => fmDelete(e), true));
-      }
-      row.appendChild(ops);
-    }
-    box.appendChild(row);
+  roots.forEach(x => {
+    const chip = document.createElement('span');
+    chip.className = 'fm-chip ' + (x.writable ? 'on' : 'off');
+    chip.textContent = x.label + (x.writable ? ' · 可写' : ' · 只读');
+    box.appendChild(chip);
   });
+  const writable = roots.filter(x => x.writable).length;
+  $('fmTag').textContent = roots.length ? writable + '/' + roots.length + ' 可写' : '无存储';
+  $('fmPath').textContent = roots.length
+    ? '可写位置用来放新视频：' + (roots.filter(x => x.writable).map(x => x.label).join('、') || '无')
+    : '没有可用的存储位置';
 }
 
-function fmBtn(text, handler, danger) {
-  const b = document.createElement('button');
-  b.className = 'fm-op' + (danger ? ' danger' : '');
-  b.textContent = text;
-  b.onclick = handler;
-  return b;
+/** 入口链接：把访问码挂在 URL 上带过去，新页面打开后会立刻从地址栏抹掉 */
+function syncFileLink() {
+  const a = $('fmOpen');
+  if (a) a.href = '/files.html' + (CODE ? '?code=' + encodeURIComponent(CODE) : '');
 }
-
-function fmSize(n) {
-  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + 'GB';
-  if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
-  if (n >= 1024) return Math.round(n / 1024) + 'KB';
-  return n + 'B';
-}
-
-function fmUp() {
-  if (FM.parent) fmJump(FM.parent);
-  else toast('已经是顶层目录');
-}
-
-async function fmMkdir() {
-  if (!FM.writable) { toast('当前目录只读，换到「内部存储」再操作', true); return; }
-  const name = prompt('新文件夹名（例如「科普认知」或「宝宝巴士 恐龙儿歌」）');
-  if (!name) return;
-  const r = await api('/api/file/mkdir', { dir: FM.path, name });
-  toast(r.ok ? '文件夹已创建' : (r.error || '创建失败'), !r.ok);
-  if (r.ok) fmList();
-}
-
-async function fmRename(e) {
-  const name = prompt('新名称', e.name);
-  if (!name || name === e.name) return;
-  const r = await api('/api/file/rename', { path: e.path, name });
-  toast(r.ok ? '已改名' : (r.error || '改名失败'), !r.ok);
-  if (r.ok) fmList();
-}
-
-async function fmMove(e) {
-  const roots = FM.roots.map(x => x.path).join('  或  ');
-  const to = prompt('移动到哪个目录（填绝对路径）\n可用的根目录：' + roots, FM.parent || FM.path);
-  if (!to) return;
-  const r = await api('/api/file/move', { path: e.path, to: to.trim() });
-  toast(r.ok ? '已移动' : (r.error || '移动失败'), !r.ok);
-  if (r.ok) fmList();
-}
-
-async function fmDelete(e) {
-  const tip = e.dir
-    ? '删除文件夹「' + e.name + '」和里面的全部内容？不可恢复。'
-    : '删除「' + e.name + '」？不可恢复。';
-  if (!confirm(tip)) return;
-  const r = await api('/api/file/delete', { path: e.path });
-  toast(r.ok ? '已删除' : (r.error || '删除失败'), !r.ok);
-  if (r.ok) fmList();
-}
-
-function fmPickFile() {
-  if (!FM.writable) { toast('当前目录只读：Android 9 不允许应用写 U 盘，请换到「内部存储」', true); return; }
-  const input = $('fmFile');
-  input.value = '';
-  input.click();
-}
-
-async function fmUploadSelected() {
-  const list = Array.from($('fmFile').files || []);
-  if (!list.length) return;
-  const wrap = $('fmBarWrap');
-  const bar = $('fmBar');
-  wrap.style.display = '';
-  bar.style.width = '0%';
-  let done = 0;
-  for (let i = 0; i < list.length; i++) {
-    const result = await fmUploadOne(list[i], p => {
-      bar.style.width = Math.round(((i + p) / list.length) * 100) + '%';
-    });
-    if (result.ok) done++;
-    else toast(list[i].name + '：' + (result.error || '上传失败'), true);
-  }
-  wrap.style.display = 'none';
-  if (done) {
-    toast('已上传 ' + done + ' 个文件，点「重扫媒体库」让首页出现它们');
-    fmList();
-  }
-}
-
-/**
- * 用 PUT 直接发文件原始字节，不做 multipart。
- * 服务端 readRequest 见到超大 Content-Length 就不解析表单，body 原样留在 socket 里，
- * 上传接口按长度边读边写盘——几百 MB 的片子也不会进内存。
- */
-function fmUploadOne(file, onProgress) {
-  return new Promise(resolve => {
-    const url = '/api/file/upload?dir=' + encodeURIComponent(FM.path)
-      + '&name=' + encodeURIComponent(file.name);
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url, true);
-    xhr.setRequestHeader('X-Code', CODE);
-    xhr.upload.onprogress = ev => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
-    xhr.onload = () => {
-      if (xhr.status === 401) { showLogin('访问码失效，请重新输入'); resolve({ ok: false }); return; }
-      try { resolve(JSON.parse(xhr.responseText)); }
-      catch (e) { resolve({ ok: false, error: '返回内容异常（HTTP ' + xhr.status + '）' }); }
-    };
-    xhr.onerror = () => resolve({ ok: false, error: '网络中断' });
-    xhr.send(file);
-  });
-}
-
-$('fmFile').addEventListener('change', fmUploadSelected);
 
 let catRendered = '';
 function renderCategories(d) {
@@ -772,6 +586,8 @@ async function savePin() {
 async function saveRoots() {
   const r = await api('/api/roots', { roots: $('roots').value });
   toast(r.ok ? `已保存 ${r.count} 个目录` : (r.error || '保存失败'), !r.ok);
+  fmLoaded = false;
+  loadStorageSummary();
   refresh();
 }
 
@@ -805,6 +621,7 @@ async function newCode() {
   if (r.ok) {
     CODE = r.code;
     localStorage.setItem('kidstv_code', CODE);
+    syncFileLink();
     toast('新访问码：' + r.code + '（电视端也会同步）');
   }
 }
@@ -815,13 +632,6 @@ function startPolling() {
   timer = setInterval(refresh, 4000);
 }
 
-/** 文件管理不参与 4 秒轮询：当前浏览的目录、滚动位置都要留在原地 */
-function startFileManager() {
-  if (fmBooted) return;
-  fmBooted = true;
-  fmBoot();
-}
-
 (async function boot() {
   if (!CODE) { showLogin(); return; }
   try {
@@ -829,7 +639,8 @@ function startFileManager() {
     hideLogin();
     render(DATA);
     startPolling();
-    startFileManager();
+    syncFileLink();
+    loadStorageSummary();
   } catch (e) {
     showLogin();
   }
