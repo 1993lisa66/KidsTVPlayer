@@ -168,6 +168,7 @@ class LanServer(
             "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
             "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
             "/api/file/mkdir" -> respondJson(socket, 200, files.mkdir(request.form["dir"], request.form["name"]))
+            "/api/file/mkdirs" -> respondJson(socket, 200, files.mkdirs(request.form["dir"], request.form["rel"]))
             "/api/file/rename" -> respondJson(socket, 200, files.rename(request.form["path"], request.form["name"]))
             "/api/file/delete" -> respondJson(socket, 200, files.delete(request.form["path"]))
             "/api/file/move" -> respondJson(socket, 200, files.move(request.form["path"], request.form["to"]))
@@ -181,6 +182,7 @@ class LanServer(
                     files.saveUpload(
                         request.query["dir"],
                         request.query["name"],
+                        request.query["rel"],
                         socket.getInputStream(),
                         request.contentLength
                     )

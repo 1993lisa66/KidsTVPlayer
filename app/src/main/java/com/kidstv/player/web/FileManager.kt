@@ -181,6 +181,20 @@ class FileManager(
         return JSONObject().put("ok", true).put("path", target.path)
     }
 
+    /**
+     * 在已校验的目录下按相对路径逐级建目录（幂等）。网页端「上传文件夹」用。
+     *
+     * 只接受沙箱内的相对路径：每一段都过 [sanitizeName]，`../`、绝对路径、
+     * 隐藏文件之类会在第一段就被挡掉，不会逃出 [dirPath]。
+     */
+    fun mkdirs(dirPath: String?, relPath: String?): JSONObject {
+        val base = resolve(dirPath) ?: return err("目录不在允许范围内")
+        if (!base.isDirectory) return err("不是目录")
+        if (!canWrite(base)) return err(READ_ONLY)
+        val dir = ensureSubDir(base, relPath) ?: return err("文件夹名不合法")
+        return JSONObject().put("ok", true).put("path", dir.path)
+    }
+
     fun rename(path: String?, rawName: String?): JSONObject {
         val source = resolve(path) ?: return err("文件不在允许范围内")
         val parent = source.parentFile ?: return err("不能重命名根目录")
@@ -251,13 +265,24 @@ class FileManager(
      *
      * 浏览器 fetch/XHR 直接 `send(file)` 时会把 Content-Length 一起带上，
      * 服务端按这个长度边读边写，几百 MB 也不会进内存。
+     *
+     * @param relDir 文件夹上传时的相对目录（`剧名/第1季`），逐级创建；单文件上传传 null
      */
-    fun saveUpload(dirPath: String?, rawName: String?, input: InputStream, length: Long): JSONObject {
-        val dir = resolve(dirPath) ?: return err("目录不在允许范围内")
-        if (!dir.isDirectory) return err("不是目录")
-        if (!canWrite(dir)) return err(READ_ONLY)
+    fun saveUpload(
+        dirPath: String?,
+        rawName: String?,
+        relDir: String?,
+        input: InputStream,
+        length: Long
+    ): JSONObject {
+        val base = resolve(dirPath) ?: return err("目录不在允许范围内")
+        if (!base.isDirectory) return err("不是目录")
+        if (!canWrite(base)) return err(READ_ONLY)
+        // 文件夹上传：file 的父目录就是相对路径，缺哪级补哪级
+        val dir = ensureSubDir(base, relDir) ?: return err("文件夹路径不合法")
+        if (!dir.isDirectory) return err("文件夹创建失败")
         val name = sanitizeName(rawName) ?: return err("文件名不合法")
-        if (length <= 0L) return err("空文件或未携带 Content-Length")
+        if (length < 0L) return err("未携带 Content-Length")
 
         val target = uniqueTarget(dir, name)
         var written = 0L
@@ -289,6 +314,31 @@ class FileManager(
             .put("name", target.name)
             .put("path", target.path)
             .put("size", written)
+    }
+
+    /**
+     * 逐段创建 `base` 下的相对目录，返回最深一层的 File。
+     *
+     * @param relPath 形如 `汪汪队立大功/第1季`，用 `/` 或 `\` 分隔；空表示就用 base
+     * @return 建好的目录；某一段名字不合法（含 `..`、以点开头、含分隔符）或
+     *         同名文件挡路时返回 null
+     */
+    private fun ensureSubDir(base: File, relPath: String?): File? {
+        val rel = relPath?.trim().orEmpty()
+        if (rel.isEmpty()) return base
+        var current = base
+        for (raw in rel.split('/', '\\')) {
+            if (raw.isBlank()) continue
+            val name = sanitizeName(raw) ?: return null
+            val next = File(current, name)
+            if (next.exists()) {
+                if (!next.isDirectory) return null
+            } else if (!next.mkdir() && !next.isDirectory) {
+                return null
+            }
+            current = next
+        }
+        return current
     }
 
     /** 同名不覆盖：追加 (1)(2)…，避免一口气传两个同名分集把前一个冲掉 */

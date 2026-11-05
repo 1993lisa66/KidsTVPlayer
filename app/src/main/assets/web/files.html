@@ -371,6 +371,7 @@
 <main class="shell" id="main">
   <div class="toolbar">
     <button class="btn primary" id="btnUpload"><svg><use href="#i-upload"/></svg>上传视频</button>
+    <button class="btn" id="btnUploadDir"><svg><use href="#i-folder-plus"/></svg>上传文件夹</button>
     <button class="btn" id="btnMkdir"><svg><use href="#i-folder-plus"/></svg>新建文件夹</button>
     <div class="spacer"></div>
     <div class="search">
@@ -412,6 +413,7 @@
     <svg><use href="#i-upload"/></svg>
     <div>松手即可上传到当前目录</div>
     <div class="sub" id="dropPath"></div>
+    <div class="sub">支持整个文件夹，会按原目录结构建好「剧名/第N季」</div>
   </div>
 </div>
 
@@ -419,6 +421,11 @@
 
 <input type="file" id="fileInput" multiple hidden
        accept="video/*,.mp4,.mkv,.avi,.ts,.m2ts,.mov,.wmv,.flv,.webm,.mpg,.mpeg,.rmvb,.jpg,.jpeg,.png,.webp">
+
+<!-- 文件夹上传：webkitdirectory 会把整棵子树一起选上，文件名里的
+     webkitRelativePath 保留相对结构（剧名/第1季/001.mp4），
+     这里刻意不加 accept，封面、字幕、nfo 一起带上去才有意义 -->
+<input type="file" id="dirInput" multiple hidden webkitdirectory directory>
 
 <script>
 /* =========================================================================
@@ -577,6 +584,7 @@ function render() {
   badge.textContent = S.writable ? '可写' : '只读';
   badge.className = 'badge ' + (S.writable ? 'ok' : 'warn');
   $('btnUpload').disabled = !S.writable;
+  $('btnUploadDir').disabled = !S.writable;
   $('btnMkdir').disabled = !S.writable;
   $('btnUp').disabled = !S.parent;
   renderCrumbs();
@@ -638,7 +646,7 @@ function renderList() {
     empty.innerHTML = '<svg><use href="#' + (isEmptyDir ? 'i-folder' : 'i-search') + '"/></svg>'
       + '<div>' + (isEmptyDir ? '这个目录是空的' : '没有匹配「' + esc(S.filter) + '」的项') + '</div>'
       + '<div class="sub">' + (isEmptyDir
-        ? '可以点上面的「上传视频」或「新建文件夹」'
+        ? '可以点上面的「上传视频」「上传文件夹」或「新建文件夹」'
         : '换个关键词试试，或清空筛选框') + '</div>';
     box.appendChild(empty);
   } else {
@@ -893,6 +901,12 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeSheet
 
 const Q = { items: [], active: null, seq: 0 };
 
+/** 文件夹上传时最常见的系统垃圾：服务端对「点开头的名字」一律拒绝，先在这里滤掉 */
+function isJunkPath(rel, name) {
+  if (name === 'Thumbs.db' || name === 'desktop.ini' || name === '.DS_Store') return true;
+  return String(rel || '').split('/').some(seg => seg === '__MACOSX' || seg.charAt(0) === '.');
+}
+
 function pickFiles() {
   if (!S.writable) { toast('当前目录只读：Android 9 不允许应用写 U 盘，请换到「内部存储」再上传', true); return; }
   const input = $('fileInput');
@@ -900,81 +914,128 @@ function pickFiles() {
   input.click();
 }
 
-function enqueue(files) {
-  const list = Array.from(files || []);
+function pickDir() {
+  if (!S.writable) { toast('当前目录只读：Android 9 不允许应用写 U 盘，请换到「内部存储」再上传', true); return; }
+  const input = $('dirInput');
+  input.value = '';
+  input.click();
+}
+
+/** webkitdirectory 选出来的文件名带相对路径（剧名/第1季/001.mp4），只取目录部分 */
+function relOfDirFile(f) {
+  const rel = f.webkitRelativePath || '';
+  const i = rel.lastIndexOf('/');
+  return i > 0 ? rel.slice(0, i) : '';
+}
+
+/** 统一成 [{ file, rel }]，rel 是「相对当前目录」的子目录，空表示就在当前目录 */
+function asEntries(files, relOf) {
+  return Array.from(files || []).map(f => ({ file: f, rel: (relOf ? relOf(f) : '') || '' }));
+}
+
+function enqueue(entries) {
+  const list = Array.from(entries || []).filter(x => x && x.file);
   if (!list.length) return;
   if (!S.writable) { toast('当前目录只读，先切到「内部存储」再上传', true); return; }
   const dir = S.path;
-  list.forEach(f => {
-    Q.items.push({ id: ++Q.seq, name: f.name, file: f, dir: dir, pct: 0, state: 'wait', note: '' });
+  let added = 0;
+  let skipped = 0;
+  list.forEach(({ file, rel }) => {
+    if (isJunkPath(rel, file.name)) { skipped++; return; }
+    Q.items.push({ id: ++Q.seq, name: file.name, rel: rel || '', file, dir, pct: 0, state: 'wait', note: '' });
+    added++;
   });
+  if (!added) { toast('选中的都是系统文件，没有可上传的内容', true); return; }
+  if (skipped) toast('已跳过 ' + skipped + ' 个系统文件');
   renderQueue();
   pump();
 }
 
 function renderQueue() {
   const panel = $('ups');
-  if (!Q.items.length) { panel.classList.add('hidden'); return; }
+  const body = $('upsBody');
+  if (!Q.items.length) {
+    panel.classList.add('hidden');
+    body.innerHTML = '';
+    return;
+  }
   panel.classList.remove('hidden');
 
-  const body = $('upsBody');
-  body.innerHTML = '';
-  Q.items.forEach(it => body.appendChild(queueRow(it)));
+  // 增量更新：一次拖几百个文件时全量重建 DOM 会明显卡顿，这里只补新行
+  const alive = new Set(Q.items);
+  Q.items.forEach(it => {
+    if (!it.el) body.appendChild(queueRow(it));
+    else if (it.el.parentNode !== body) body.appendChild(it.el);
+    paint(it);
+  });
+  Array.from(body.children).forEach(el => { if (!alive.has(el._item)) el.remove(); });
 
   const run = Q.items.filter(x => x.state === 'run').length;
   const wait = Q.items.filter(x => x.state === 'wait').length;
   const done = Q.items.filter(x => x.state === 'ok').length;
   const fail = Q.items.filter(x => x.state === 'fail').length;
-  $('upsTitle').textContent = (run || wait)
-    ? '正在上传 · 进行 ' + run + ' 个，等待 ' + wait + ' 个'
-    : '上传完成 · 成功 ' + done + ' 个' + (fail ? '，失败 ' + fail + ' 个' : '');
+  if (run || wait) {
+    const total = Q.items.reduce((a, it) => a + (it.file ? it.file.size || 0 : 0), 0);
+    const sent = Q.items.filter(x => x.state === 'ok').reduce((a, it) => a + (it.file.size || 0), 0);
+    $('upsTitle').textContent = '正在上传 · 已完成 ' + done + '/' + Q.items.length + ' 个 · '
+      + size(sent) + ' / ' + size(total);
+  } else {
+    $('upsTitle').textContent = '上传完成 · 成功 ' + done + ' 个' + (fail ? '，失败 ' + fail + ' 个' : '');
+  }
 }
 
 function queueRow(it) {
   const el = document.createElement('div');
   el.className = 'ups-item' + (it.state === 'ok' ? ' ok' : it.state === 'fail' ? ' fail' : '');
+  el._item = it;
 
   const line = document.createElement('div');
   line.className = 'ups-line';
   const nm = document.createElement('span');
   nm.className = 'ups-name';
-  nm.textContent = it.name;
+  // 文件夹上传时把相对路径带上，否则几十个「001.mp4」根本分不清是哪个
+  nm.textContent = it.rel ? it.rel + '/' + it.name : it.name;
+  nm.title = nm.textContent;
   const pct = document.createElement('span');
   pct.className = 'ups-pct';
   line.append(nm, pct);
 
-  if (it.state === 'run') {
-    const cancel = document.createElement('button');
-    cancel.className = 'op danger';
-    cancel.title = '取消这个文件';
-    cancel.innerHTML = '<svg><use href="#i-close"/></svg>';
-    cancel.onclick = () => { if (Q.active && Q.active.item === it) Q.active.xhr.abort(); };
-    line.appendChild(cancel);
-  }
+  // 取消按钮常驻，只在上传中显示：行是复用的，不能靠「建行时状态」决定有没有它
+  const cancel = document.createElement('button');
+  cancel.className = 'op danger';
+  cancel.title = '取消这个文件';
+  cancel.innerHTML = '<svg><use href="#i-close"/></svg>';
+  cancel.onclick = () => { if (Q.active && Q.active.item === it) Q.active.xhr.abort(); };
+  line.appendChild(cancel);
 
   const track = document.createElement('div');
   track.className = 'track';
   const bar = document.createElement('i');
   track.appendChild(bar);
 
-  el.append(line, track);
-  if (it.note) {
-    const note = document.createElement('div');
-    note.className = 'note';
-    note.textContent = it.note;
-    el.appendChild(note);
-  }
+  const note = document.createElement('div');
+  note.className = 'note';
+
+  el.append(line, track, note);
 
   it.el = el;
   it.pctEl = pct;
   it.barEl = bar;
+  it.cancelEl = cancel;
+  it.noteEl = note;
   paint(it);
   return el;
 }
 
+/** 行是增量复用的一处 DOM，所有随状态变化的东西都必须在这里同步 */
 function paint(it) {
   if (!it.pctEl) return;
   const p = Math.max(0, Math.min(1, it.pct || 0));
+  it.el.className = 'ups-item' + (it.state === 'ok' ? ' ok' : it.state === 'fail' ? ' fail' : '');
+  it.cancelEl.style.display = it.state === 'run' ? '' : 'none';
+  it.noteEl.textContent = it.note || '';
+  it.noteEl.style.display = it.note ? '' : 'none';
+
   if (it.state === 'ok') { it.pctEl.textContent = '完成'; it.barEl.style.width = '100%'; }
   else if (it.state === 'fail') { it.pctEl.textContent = '失败'; it.barEl.style.width = '100%'; }
   else if (it.state === 'cancel') { it.pctEl.textContent = '已取消'; it.barEl.style.width = '100%'; }
@@ -992,7 +1053,8 @@ function pump() {
   const xhr = new XMLHttpRequest();
   Q.active = { xhr, item: next };
   const url = '/api/file/upload?dir=' + encodeURIComponent(next.dir || S.path)
-    + '&name=' + encodeURIComponent(next.name);
+    + '&name=' + encodeURIComponent(next.name)
+    + (next.rel ? '&rel=' + encodeURIComponent(next.rel) : '');
   xhr.open('PUT', url, true);
   xhr.setRequestHeader('X-Code', S.code);
   xhr.upload.onprogress = (ev) => {
@@ -1087,8 +1149,58 @@ document.addEventListener('drop', ev => {
   ev.preventDefault();
   dragDepth = 0;
   showDrop(false);
-  enqueue(ev.dataTransfer.files);
+  // webkitGetAsEntry 只在事件同步阶段有效，先取出来再异步遍历
+  const dt = ev.dataTransfer;
+  const entries = Array.from(dt.items || [])
+    .map(it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null))
+    .filter(Boolean);
+  dropIn(entries, asEntries(dt.files));
 });
+
+/** 拖入的可能是文件、文件夹，也可能两者混合：文件夹按 entry 递归，普通文件走 files */
+async function dropIn(entries, plain) {
+  if (!S.writable) { toast('当前目录只读，先切到「内部存储」再上传', true); return; }
+  if (!entries.length) { enqueue(plain); return; }
+
+  const picked = [];
+  const dirs = [];
+  for (const entry of entries) await walkEntry(entry, '', picked, dirs);
+  if (!picked.length && !dirs.length) { toast('没有读到可上传的内容', true); return; }
+
+  // 空文件夹也要建出来，目录结构和电脑上保持一致
+  if (dirs.length) await ensureDirs(dirs);
+  if (!picked.length) { toast('已创建空文件夹'); await refresh(); return; }
+  enqueue(picked);
+}
+
+async function walkEntry(entry, prefix, files, dirs) {
+  if (entry.isFile) {
+    // 单个文件读失败（权限 / 已被移走）不该让整个文件夹中断
+    const file = await new Promise((res, rej) => entry.file(res, rej)).catch(() => null);
+    if (file) files.push({ file, rel: prefix });
+    return;
+  }
+  if (!entry.isDirectory) return;
+
+  const path = prefix ? prefix + '/' + entry.name : entry.name;
+  dirs.push(path);
+  const reader = entry.createReader();
+  for (;;) {
+    // readEntries 一次最多返回 100 条，必须循环读到空数组才算读完
+    const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+    if (!batch.length) break;
+    for (const child of batch) await walkEntry(child, path, files, dirs);
+  }
+}
+
+/** 逐级建目录（服务端幂等，已存在就复用）。失败不阻断：文件上传时服务端还会再建一次 */
+async function ensureDirs(dirs) {
+  const uniq = Array.from(new Set((dirs || []).filter(p => p && !isJunkPath(p, ''))));
+  for (const rel of uniq) {
+    try { await api('/api/file/mkdirs', { dir: S.path, rel }); }
+    catch (e) { return; }   // 401 时 gate 已经弹出来了，后面不用再试
+  }
+}
 
 function showDrop(on) {
   const el = $('drop');
@@ -1156,11 +1268,18 @@ $('btnUp').onclick = () => { if (S.parent) open(S.parent); };
 $('btnRefresh').onclick = () => refresh();
 $('btnRescan').onclick = () => rescan();
 $('btnUpload').onclick = () => pickFiles();
+$('btnUploadDir').onclick = () => pickDir();
 $('btnMkdir').onclick = () => askMkdir();
 $('rootSel').onchange = (ev) => open(ev.target.value);
 $('sortSel').onchange = (ev) => { S.sort = ev.target.value; renderList(); };
 $('filter').oninput = (ev) => { S.filter = ev.target.value; renderList(); };
-$('fileInput').addEventListener('change', (ev) => enqueue(ev.target.files));
+$('fileInput').addEventListener('change', (ev) => enqueue(asEntries(ev.target.files)));
+$('dirInput').addEventListener('change', (ev) => {
+  const list = Array.from(ev.target.files || []);
+  // 浏览器的文件夹选择器不会带上空目录的信息，选到空的只能提示用「新建文件夹」
+  if (!list.length) { toast('这个文件夹里没有文件，空目录请用「新建文件夹」', true); return; }
+  enqueue(asEntries(list, relOfDirFile));
+});
 </script>
 </body>
 </html>
