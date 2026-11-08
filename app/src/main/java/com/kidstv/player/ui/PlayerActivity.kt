@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.alist.AlistPath
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
 import com.kidstv.player.player.VlcEngine
@@ -76,11 +77,10 @@ class PlayerActivity : AppCompatActivity() {
     private var item: MediaItemEntity? = null
 
     /**
-     * Alist 网盘浏览点播的远端路径。
+     * 「网盘」浏览点播带进来的远端路径（没有媒体库记录的那种）。
      *
-     * 这条入口刻意不写库：Alist 内容只从「Alist 网盘」里挑着看，不同步进海报墙，
-     * 所以没有 mediaId。观看计时 / 熄屏遮罩照常（它们挂在 WatchController 上），
-     * 只有进度记忆是本会话内的，强退后不保留。
+     * 媒体库里的网盘条目走另一条：`item.filePath` 带 `alist://` 前缀，由 [remotePathOf] 统一解析。
+     * 两者的差别只有「有没有 id」——有 id 才能存播放进度、进历史；浏览点播仍在会话内记忆。
      */
     private var directPath: String? = null
 
@@ -196,7 +196,29 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * 起播。本地文件直接给 File；Alist 网盘点播必须先换带签名的直链，
+     * 当前这一集在 Alist 里的路径；null 表示本地文件。
+     *
+     * 两个来源合并到这里：
+     *   - 「网盘」浏览点播：没有媒体库记录，路径直接通过 Intent 带进来（[directPath]）；
+     *   - 媒体库里的网盘条目：`filePath` 带 `alist://` 前缀，剥掉前缀就是 Alist 路径。
+     *
+     * 两者后续流程完全一致：现取带 sign 的直链 → 交给 ExoPlayer / VLC。
+     * 区别只在媒体库条目有 id，能存播放进度、能进历史。
+     */
+    private fun remotePathOf(): String? =
+        directPath ?: item?.filePath
+            ?.takeIf { AlistPath.isRemote(it) }
+            ?.let { AlistPath.decode(it) }
+
+    /**
+     * 这一集还能不能播。本地看文件在不在，网盘条目在库里的 online 状态已经说明了，
+     * 真取不到直链时播放页会自己报错，不必在这里逐个探一遍网络。
+     */
+    private fun available(media: MediaItemEntity): Boolean =
+        AlistPath.isRemote(media.filePath) || File(media.filePath).exists()
+
+    /**
+     * 起播。本地文件直接给 File；网盘必须先换带签名的直链，
      * 那是网络往返，不能放在主线程，所以远端分支走协程。
      */
     private fun playFrom(positionMs: Long) {
@@ -205,7 +227,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.error.isVisible = false
         subtitleOn = true
 
-        if (directPath != null) {
+        if (remotePathOf() != null) {
             // 远端没有本地目录可探测，字幕只能靠内嵌轨（两个内核都会自己认）
             subtitleFile = null
             lifecycleScope.launch { playRemote(positionMs) }
@@ -235,7 +257,7 @@ class PlayerActivity : AppCompatActivity() {
      * [relogin] 为 true 时强制重新登录，用于播放中途 403（Alist 重启 / token 失效）。
      */
     private suspend fun playRemote(positionMs: Long, relogin: Boolean = false) {
-        val path = directPath ?: return
+        val path = remotePathOf() ?: return
         binding.error.isVisible = false
         showOsd(getString(R.string.player_connecting), Formats.clock(positionMs), 15_000)
 
@@ -347,7 +369,7 @@ class PlayerActivity : AppCompatActivity() {
 
                 // 直链过期（Alist 重启 / token 失效）在长视频上很常见，
                 // 表现为播放到一半 403。这里自动重登、重取直链并续播一次。
-                val retryable = directPath != null && !remoteRetried &&
+                val retryable = remotePathOf() != null && !remoteRetried &&
                     (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE)
                 if (retryable) {
@@ -574,7 +596,7 @@ class PlayerActivity : AppCompatActivity() {
         val index = list.indexOfFirst { it.id == current.id }
         if (index < 0) return null
         // 中间某一集被删了（U 盘上文件没了）就跳过它，而不是停在错误页
-        list.drop(index + 1).firstOrNull { File(it.filePath).exists() }?.let { return it }
+        list.drop(index + 1).firstOrNull { available(it) }?.let { return it }
         // 本季播完：接着播下一季第一集，整部剧一口气看下去
         return nextSeasonFirstEpisode()
     }
@@ -600,7 +622,7 @@ class PlayerActivity : AppCompatActivity() {
             val first = runCatching { ServiceLocator.repository.collectionMedia(candidate.id) }
                 .getOrNull()
                 ?.sortedWith(NaturalOrder.byFileName)
-                ?.firstOrNull { File(it.filePath).exists() }
+                ?.firstOrNull { available(it) }
                 ?: continue
             Log.i(TAG, "本季播完，接下一季「${candidate.title}」")
             collectionId = candidate.id

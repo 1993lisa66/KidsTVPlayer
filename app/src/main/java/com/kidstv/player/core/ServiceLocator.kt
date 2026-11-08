@@ -5,6 +5,7 @@ import com.kidstv.player.data.AlistConfig
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.alist.AlistClient
+import com.kidstv.player.data.alist.AlistScanner
 import com.kidstv.player.data.db.AppDatabase
 import com.kidstv.player.scan.UsbScanner
 import com.kidstv.player.scrape.ScrapeEngine
@@ -38,6 +39,11 @@ object ServiceLocator {
     }
 
     val scanner: UsbScanner by lazy { UsbScanner(appContext, repository, settings) }
+
+    /** 网盘同步器。客户端用提供函数注入，配置改了立刻生效，不用重启应用 */
+    val alistScanner: AlistScanner by lazy {
+        AlistScanner(appContext, repository, settings) { alistClient() }
+    }
 
     val scraper: ScrapeEngine by lazy { ScrapeEngine(appContext, repository, settings) }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.kidstv.player"
         minSdk = 26
         targetSdk = 28          // 关键：规避 scoped storage / 前台服务类型等限制
-        versionCode = 23
-        versionName = "1.11.0"
+        versionCode = 24
+        versionName = "1.12.0"
 
         // 目标机 MiTV-ASTP0 为 32 位四核，只打 armeabi-v7a
         ndk { abiFilters += listOf("armeabi-v7a") }

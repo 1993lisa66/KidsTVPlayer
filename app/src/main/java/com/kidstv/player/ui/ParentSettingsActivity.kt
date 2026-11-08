@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.WatchConfig
+import com.kidstv.player.data.alist.RemoteScanState
 import com.kidstv.player.databinding.ActivityParentSettingsBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
@@ -132,6 +133,7 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.btnRescrapeAll.setOnClickListener { rescrapeAll() }
             binding.btnImportKey.setOnClickListener { importKeyFromUsb() }
             binding.btnReset.setOnClickListener { resetToday() }
+            binding.btnSyncAlist.setOnClickListener { syncAlist() }
 
             refreshUsage()
             renderAlistStatus()
@@ -263,6 +265,27 @@ class ParentSettingsActivity : AppCompatActivity() {
             }
         }
         lifecycleScope.launch {
+            ServiceLocator.alistScanner.state.collect { state ->
+                when (state) {
+                    is RemoteScanState.Scanning ->
+                        binding.statusText.text =
+                            getString(R.string.parent_alist_syncing_count, state.dirs, state.files)
+                    is RemoteScanState.Done -> {
+                        binding.statusText.text = buildString {
+                            append(getString(R.string.parent_alist_sync_done, state.found))
+                            if (state.added > 0) append("，新增 ${state.added} 个")
+                            if (state.covers > 0) append("，封面 ${state.covers} 张")
+                        }
+                        // 同步完条目数变了，刷新一下状态栏
+                        renderAlistStatus()
+                    }
+                    is RemoteScanState.Failed ->
+                        binding.statusText.text = getString(R.string.parent_alist_sync_failed, state.message)
+                    RemoteScanState.Idle -> Unit
+                }
+            }
+        }
+        lifecycleScope.launch {
             ServiceLocator.scraper.progress.collect { progress ->
                 if (progress.running) {
                     binding.statusText.text = "生成封面 ${progress.done}/${progress.total}：${progress.current}"
@@ -284,15 +307,36 @@ class ParentSettingsActivity : AppCompatActivity() {
         binding.statusText.text = "开始生成封面…"
     }
 
-    /** Alist 只做首页浏览点播，这里仅显示配置状态，地址/账号在网页端改 */
+    /**
+     * 网盘配置状态。
+     *
+     * 地址和账号在网页端改（电视上输密码太痛苦），这里只显示状态和同步结果；
+     * 同步按钮必须留在电视上——家长坐在电视前发现「网盘里没更新」时，
+     * 不该还要去开手机。
+     */
     private fun renderAlistStatus() {
         lifecycleScope.launch {
             val alist = ServiceLocator.settings.alist()
+            val synced = ServiceLocator.repository.countRemote()
             binding.alistStatus.text = when {
                 alist.baseUrl.isBlank() -> getString(R.string.parent_alist_idle)
                 !alist.enabled -> getString(R.string.parent_alist_off)
-                else -> getString(R.string.parent_alist_ready, alist.baseUrl)
+                synced > 0 -> getString(R.string.parent_alist_synced, alist.baseUrl, synced)
+                else -> getString(R.string.parent_alist_not_synced, alist.baseUrl)
             }
+        }
+    }
+
+    /** 手动触发网盘同步：递归扫一遍 Alist 配置的根目录，把视频并进媒体库 */
+    private fun syncAlist() {
+        lifecycleScope.launch {
+            val alist = ServiceLocator.settings.alist()
+            if (!alist.usable) {
+                binding.statusText.text = getString(R.string.parent_alist_sync_need_config)
+                return@launch
+            }
+            ServiceLocator.alistScanner.scanAsync()
+            binding.statusText.text = getString(R.string.parent_alist_syncing)
         }
     }
 

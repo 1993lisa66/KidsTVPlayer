@@ -78,6 +78,52 @@ object LibraryLayout {
         return Seasoning(series, season)
     }
 
+    /**
+     * [seasonOf] 的路径段版本，给网盘用。
+     *
+     * 网盘条目在本地没有真实文件，`File(dirPath)` 拿不到父目录、`listFiles()` 永远为空，
+     * 上面那套「父目录里有没有直接放视频」的判断会全部失效。远端扫描时目录层级本来
+     * 就在手上，直接按段判更准：
+     *
+     * ```
+     * [动画卡通, 汪汪队立大功, 第1季]  → 剧名 汪汪队立大功 / 第 1 季   （嵌套）
+     * [动画卡通, 汪汪队立大功 第1季]   → 剧名 汪汪队立大功 / 第 1 季   （平铺）
+     * ```
+     *
+     * @param segments 目录相对扫描根切出来的路径段，不含根
+     */
+    fun seasoningOf(segments: List<String>): Seasoning {
+        if (segments.isEmpty()) return NO_SEASONING
+        val ref = SeriesNaming.parse(segments.last())
+        val season = ref.season ?: return NO_SEASONING
+
+        // 至少三层（分类 / 剧名 / 季）才可能是嵌套结构；两层说明父目录是分类，走平铺分支
+        val parentIsSeriesDir = segments.size >= 3 &&
+            SeriesNaming.parse(segments[segments.size - 2]).season == null
+
+        val series = if (parentIsSeriesDir) {
+            segments[segments.size - 2].trim()
+        } else {
+            // 平铺：「汪汪队立大功 第1季 4K」去掉季号和 4K；只有「第1季」时退回父目录名
+            ref.title.ifBlank { segments.getOrNull(segments.size - 2)?.trim().orEmpty() }
+        }
+
+        if (series.isBlank()) return Seasoning(null, season)
+        return Seasoning(series, season)
+    }
+
+    /**
+     * [categoryOf] 的路径段版本：分类永远是相对扫描根的第一级目录。
+     * 只有一层说明合集直接放在根下，没有分类。
+     */
+    fun categoryOfSegments(segments: List<String>): String? {
+        if (segments.size < 2) return null
+        val name = segments.first().trim()
+        if (name.isEmpty() || isJunkDir(name)) return null
+        if (VOLUME_ID.matches(name) || name.lowercase() in SYSTEM_DIRS) return null
+        return name
+    }
+
     /** 目录里直接放了视频 → 这个目录是合集，不是「剧名层」 */
     private fun hasDirectVideo(dir: File): Boolean =
         dir.listFiles()?.any { it.isFile && StorageLocator.containsVideo(it) } == true

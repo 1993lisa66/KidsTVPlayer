@@ -196,7 +196,8 @@ interface MediaDao {
     )
     suspend fun onlineByFingerprint(size: Long, modified: Long): List<MediaItemEntity>
 
-    @Query("SELECT * FROM media_item WHERE offline = 1")
+    /** 离线条目，只用于「同一个文件被挪位置」的进度合并，网盘条目没有这个场景 */
+    @Query("SELECT * FROM media_item WHERE offline = 1 AND filePath NOT LIKE 'alist://%'")
     suspend fun offlineItems(): List<MediaItemEntity>
 
     /** 把旧记录的观看进度 / 封面并到新记录上；只在新记录还没进度时才写 */
@@ -225,8 +226,15 @@ interface MediaDao {
     @Query("SELECT * FROM media_item WHERE offline = 0")
     suspend fun allOnline(): List<MediaItemEntity>
 
-    /** 只补在线条目，离线（已拔盘）的不再进刮削队列 */
-    @Query("SELECT * FROM media_item WHERE (scraped = 0 OR posterPath IS NULL) AND offline = 0")
+    /**
+     * 待刮削队列：只补在线条目，离线（已拔盘）的不再进队列。
+     *
+     * 判据只有 `scraped = 0`。以前是 `scraped = 0 OR posterPath IS NULL`，
+     * 本意是「上次没刮到封面，下次再试」，但配上网盘库之后代价不对等了：
+     * 没配 TMDB 时每一条远端条目都永远刮不到封面，于是每次启动都要把几千条
+     * 重新跑一遍（每条还带 delay）。要重试走「重新刮削」按钮的 resetScrape 即可。
+     */
+    @Query("SELECT * FROM media_item WHERE scraped = 0 AND offline = 0")
     suspend fun needScrape(): List<MediaItemEntity>
 
     @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0")
@@ -265,40 +273,72 @@ interface MediaDao {
     @Query("UPDATE media_item SET scraped = 0, posterPath = NULL")
     suspend fun resetScrape()
 
-    /** 扫描阶段不探测编码/时长，扫描结束后由后台补齐 */
-    @Query("SELECT * FROM media_item WHERE durationMs <= 0 AND offline = 0")
+    /**
+     * 扫描阶段不探测编码/时长，扫描结束后由后台补齐。
+     *
+     * 网盘条目排除在外：探测要开 MediaExtractor 读本地文件头，远端没有本地文件，
+     * 留在队列里只会每次启动都重试一批注定失败的条目。
+     */
+    @Query(
+        """
+        SELECT * FROM media_item
+        WHERE durationMs <= 0 AND offline = 0 AND filePath NOT LIKE 'alist://%'
+        """
+    )
     suspend fun needProbe(): List<MediaItemEntity>
 
     @Query("SELECT COUNT(*) FROM media_item WHERE offline = 0")
     suspend fun countOnline(): Int
 
-    /** 全量置离线，本次真正扫到的条目随后会被置回在线 */
-    @Query("UPDATE media_item SET offline = 1")
+    /** 已同步进媒体库的网盘视频条数，设置页用来判断上一次同步是不是空的 */
+    @Query("SELECT COUNT(*) FROM media_item WHERE filePath LIKE 'alist://%' AND offline = 0")
+    suspend fun countRemote(): Int
+
+    /**
+     * 全量置离线（**只作用于本地条目**）。
+     *
+     * 媒体库现在有两个来源：U 盘和网盘。U 盘拔了不该把网盘内容一起判成不可播，
+     * 所以两条链路各扫各的、各刷各的在线状态，靠 `alist://` 前缀区分。
+     */
+    @Query("UPDATE media_item SET offline = 1 WHERE filePath NOT LIKE 'alist://%'")
     suspend fun markAllOffline()
+
+    /** 全量置离线（只作用于网盘条目），网盘同步开始前/后各刷一次 */
+    @Query("UPDATE media_item SET offline = 1 WHERE filePath LIKE 'alist://%'")
+    suspend fun markRemoteOffline()
 
     @Query("UPDATE media_item SET offline = 0 WHERE id IN (:ids)")
     suspend fun markOnlineByIds(ids: List<Long>)
 
     /**
-     * 旧版本 Alist 同步功能留下的条目。
+     * 清空网盘条目。
      *
-     * Alist 现在只做「浏览点播」，不再进媒体库；升级后第一次启动时清掉这些行，
-     * 免得海报墙上挂着一堆点开才发现要联网的合集。
+     * 家长关掉网盘或换账号时用，把海报墙上的网盘内容一次性撤掉；
+     * 下次同步会重新建。**不在启动时调用**——那样会把同步进来的库全删了。
      */
     @Query("DELETE FROM media_item WHERE filePath LIKE 'alist://%'")
     suspend fun deleteRemoteMedia()
 
     /**
-     * 扫描结束后的离线状态刷新：本次扫到的置在线，其余置离线。
+     * 扫描结束后的离线状态刷新：本次扫到的置在线，其余（拔盘/删掉的）置离线。
      *
      * 必须在同一个事务里做完。以前是在扫描「开始」时 markAllOffline()，而首页只统计
      * offline = 0 的条目，于是每次重扫整库都会瞬间消失几秒（分类 chip 只剩「全部」、
      * 卡片全空、焦点被打散），体验非常糟。改成扫完统一刷新后，扫描期间库一直可见。
+     *
+     * 只刷本地条目：网盘库由 [refreshRemoteOnlineState] 单独维护。
      */
     @Transaction
     suspend fun refreshOnlineState(seenIds: List<Long>) {
         markAllOffline()
         // SQLite 单条语句的绑定变量上限是 999，按 900 一批切开
+        seenIds.chunked(900).forEach { markOnlineByIds(it) }
+    }
+
+    /** 网盘同步结束后的状态刷新，与本地那套互不影响 */
+    @Transaction
+    suspend fun refreshRemoteOnlineState(seenIds: List<Long>) {
+        markRemoteOffline()
         seenIds.chunked(900).forEach { markOnlineByIds(it) }
     }
 

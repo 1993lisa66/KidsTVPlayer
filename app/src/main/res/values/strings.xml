@@ -146,7 +146,14 @@
     <string name="player_connecting">正在连接 Alist…</string>
     <string name="parent_alist_idle">Alist：未配置（在网页端填地址和账号）</string>
     <string name="parent_alist_off">Alist：已配置但未启用</string>
-    <string name="parent_alist_ready">Alist：%1$s · 首页「Alist 网盘」里浏览播放（不同步媒体库）</string>
+    <string name="parent_alist_synced">Alist：%1$s · 媒体库里有 %2$d 个网盘视频</string>
+    <string name="parent_alist_not_synced">Alist：%1$s · 还没同步过，点右边开始</string>
+    <string name="parent_alist_sync">同步网盘</string>
+    <string name="parent_alist_syncing">开始同步网盘…</string>
+    <string name="parent_alist_syncing_count">同步网盘：%1$d 个目录 / %2$d 个视频</string>
+    <string name="parent_alist_sync_done">网盘同步完成：%1$d 个视频</string>
+    <string name="parent_alist_sync_failed">网盘同步失败：%1$s</string>
+    <string name="parent_alist_sync_need_config">还没有配置 Alist，先在网页端填地址和账号</string>
 
     <string name="player_osd_play">播放</string>
     <string name="player_osd_pause">暂停</string>

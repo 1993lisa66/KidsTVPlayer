@@ -1,5 +1,6 @@
 package com.kidstv.player.data
 
+import com.kidstv.player.data.alist.AlistPath
 import com.kidstv.player.data.db.CollectionDao
 import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.CollectionWithCount
@@ -61,14 +62,21 @@ class MediaRepository(
 
     suspend fun countOnline(): Int = mediaDao.countOnline()
 
+    /** 已同步进媒体库的网盘视频条数 */
+    suspend fun countRemote(): Int = mediaDao.countRemote()
+
     suspend fun markAllOffline() = mediaDao.markAllOffline()
 
     /** 扫描结束后统一刷新：本次扫到的置在线，其余（拔盘/删掉的）置离线 */
     suspend fun refreshOnlineState(seenIds: List<Long>) = mediaDao.refreshOnlineState(seenIds)
 
+    /** 网盘同步结束后统一刷新，只影响 `alist://` 条目 */
+    suspend fun refreshRemoteOnlineState(seenIds: List<Long>) =
+        mediaDao.refreshRemoteOnlineState(seenIds)
+
     /**
-     * 清掉旧版本 Alist 同步留下的条目。
-     * Alist 现在只在「Alist 网盘」里浏览点播，不再进媒体库，升级后跑一次即可。
+     * 清空网盘条目（家长关掉网盘 / 换账号时用）。
+     * 下次同步会重新建，代价是网盘那条链路的播放进度一起清掉。
      */
     suspend fun purgeRemoteMedia() {
         mediaDao.deleteRemoteMedia()
@@ -119,8 +127,14 @@ class MediaRepository(
          * 只有旧路径确实已经不存在时才认，避免两部同名剧互相抢记录。
          */
         if (seriesTitle != null && season != null) {
+            val remote = AlistPath.isRemote(dirPath)
             val relocated = collectionDao.bySeriesSeason(seriesTitle, season)
-                ?.takeIf { it.dirPath.isNullOrBlank() || !File(it.dirPath).exists() }
+                ?.takeIf { candidate ->
+                    // 只在同一个来源内部认回：U 盘上的「汪汪队 第1季」和网盘里的
+                    // 「汪汪队 第1季」是两套文件，互相抢记录会把对方的封面和进度串掉
+                    AlistPath.isRemote(candidate.dirPath) == remote &&
+                        (candidate.dirPath.isNullOrBlank() || !File(candidate.dirPath).exists())
+                }
             if (relocated != null) {
                 collectionDao.updateDir(relocated.id, dirPath.orEmpty(), title)
                 if (!category.isNullOrBlank()) collectionDao.updateCategory(relocated.id, category)

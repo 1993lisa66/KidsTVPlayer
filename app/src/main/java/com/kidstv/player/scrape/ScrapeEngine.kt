@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
+import com.kidstv.player.data.alist.AlistPath
 import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.MediaItemEntity
 import kotlinx.coroutines.CoroutineScope
@@ -184,7 +185,8 @@ class ScrapeEngine(
     /** @return 本条是否拿到了封面（拿不到时仍会写 scraped=1，避免每次启动都重试同一批死文件） */
     private suspend fun scrapeOne(item: MediaItemEntity, state: RunState, force: Boolean = false): Boolean {
         val video = File(item.filePath)
-        if (!video.exists()) {
+        val remote = AlistPath.isRemote(item.filePath)
+        if (!remote && !video.exists()) {
             // 文件不在了：标记为已处理，否则每次启动都会重扫这一条
             Log.w(TAG, "源文件不可达（父目录存在=${video.parentFile?.exists()}）：${video.name.take(40)}")
             repository.saveScrape(item.id, item.posterPath, item.overview, item.year, item.tmdbId)
@@ -196,8 +198,12 @@ class ScrapeEngine(
         var overview = item.overview
         val tmdbId = item.tmdbId
 
-        // 1) NFO（本地优先，零网络）
-        val nfo = runCatching { NfoParser.findNfo(video)?.let { NfoParser.parse(it) } }.getOrNull()
+        // 1) NFO（本地优先，零网络）。网盘条目本地没有配套文件，读不到就跳过
+        val nfo = if (remote) {
+            null
+        } else {
+            runCatching { NfoParser.findNfo(video)?.let { NfoParser.parse(it) } }.getOrNull()
+        }
         if (nfo != null) {
             if (!nfo.title.isNullOrBlank()) title = nfo.title
             if (!nfo.year.isNullOrBlank()) year = nfo.year
@@ -215,9 +221,12 @@ class ScrapeEngine(
         // 2) 合集封面：目录图片优先，整集合集共用一张
         val cover = resolveCollectionCover(collection, video.parentFile, state)
 
-        // 3) 没有合集封面时才逐集截帧兜底（目录规范下不会走到这里）
+        // 3) 没有合集封面时才逐集截帧兜底（目录规范下不会走到这里）。
+        //    网盘条目截不了帧：远端没有本地文件，MediaMetadataRetriever 打不开，
+        //    能用的只有同步阶段导入的目录封面和这一步的 TMDB 海报。
         val poster: String? = when {
             cover != null -> cover
+            remote -> item.posterPath?.takeIf { File(it).exists() }
             else -> item.posterPath?.takeIf { File(it).exists() } ?: framePoster(item, video, state)
         }
 

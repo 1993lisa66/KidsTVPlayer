@@ -112,8 +112,20 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    private fun Preferences.toAlist(): AlistConfig = AlistConfig(
-        baseUrl = this[ALIST_BASE] ?: "",
+    /**
+     * 上次网盘同步完成的时间戳。
+     *
+     * 冷启动会自动同步一次（孩子开机就该看到网盘内容），但节流到半小时一次：
+     * 每次同步是几百个 HTTP 请求，家长拔了又插电源的场景不该反复跑。
+     */
+    suspend fun alistLastSync(): Long =
+        context.dataStore.data.map { it[ALIST_LAST_SYNC] ?: 0L }.first()
+
+    suspend fun markAlistSynced(at: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[ALIST_LAST_SYNC] = at }
+    }
+
+    private fun Preferences.toAlist(): AlistConfig = AlistConfig(        baseUrl = this[ALIST_BASE] ?: "",
         username = this[ALIST_USER] ?: "",
         password = this[ALIST_PASS] ?: "",
         rootPath = this[ALIST_ROOT] ?: "/",
@@ -268,6 +280,7 @@ class SettingsStore(private val context: Context) {
         private val ALIST_PASS = stringPreferencesKey("alist_pass")
         private val ALIST_ROOT = stringPreferencesKey("alist_root")
         private val ALIST_ENABLED = booleanPreferencesKey("alist_enabled")
+        private val ALIST_LAST_SYNC = longPreferencesKey("alist_last_sync")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
