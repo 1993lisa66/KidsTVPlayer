@@ -95,38 +95,19 @@ class MainActivity : AppCompatActivity() {
             GridSpacingItemDecoration(resources.getDimensionPixelSize(R.dimen.card_spacing), GRID_SPAN)
         )
 
-        // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件
-        binding.btnParent.setOnClickListener {
-            startActivity(Intent(this, ParentSettingsActivity::class.java))
-        }
-        binding.btnRefresh.setOnClickListener {
-            scannedOnce = false
-            ServiceLocator.scanner.scanAsync()
-        }
-        // 不等着整库同步，直接进网盘挑一集看
-        binding.btnAlist.setOnClickListener {
-            startActivity(Intent(this, RemoteBrowserActivity::class.java))
-        }
-        // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
-        binding.btnHistory.setOnClickListener {
-            startActivity(Intent(this, HistoryActivity::class.java))
-        }
-        // 直播频道墙：订阅里的台会全部展示，所以进门前先要家长 PIN
-        binding.btnLive.setOnClickListener {
-            lifecycleScope.launch {
-                val changed = ServiceLocator.settings.pinChanged()
-                val expected = ServiceLocator.settings.pin()
-                PinDialog(
-                    activity = this@MainActivity,
-                    title = getString(R.string.live_pin_title),
-                    expected = expected,
-                    isDefaultPin = !changed,
-                    onSuccess = {
-                        startActivity(Intent(this@MainActivity, LiveActivity::class.java))
-                    }
-                ).show()
+        // 五个功能入口（刷新/历史/网盘/直播/家长）收进右上角下拉菜单：
+        // 顶栏只留一个「⋮」图标，分类再多也不挤
+        binding.btnMenu.setOnClickListener { toggleMenuPanel() }
+        binding.menuLive.setOnClickListener { runMenuAction { openLive() } }
+        binding.menuHistory.setOnClickListener { runMenuAction { openHistory() } }
+        binding.menuAlist.setOnClickListener { runMenuAction { openAlist() } }
+        binding.menuRefresh.setOnClickListener {
+            runMenuAction {
+                scannedOnce = false
+                ServiceLocator.scanner.scanAsync()
             }
         }
+        binding.menuParent.setOnClickListener { runMenuAction { openParentSettings() } }
         binding.btnOpenAlist.setOnClickListener {
             startActivity(Intent(this, RemoteBrowserActivity::class.java))
         }
@@ -238,9 +219,73 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // ---------- 右上角下拉菜单 ----------
+
+    /** 展开菜单：焦点直接落到第一项（直播），遥控器接着往下按就行 */
+    private fun showMenuPanel() {
+        binding.menuPanel.isVisible = true
+        // 面板一开就视为用户在操作，停掉首屏焦点自愈，别跟面板抢焦点
+        userNavigated = true
+        binding.menuLive.requestFocus()
+    }
+
+    private fun hideMenuPanel(refocusEntry: Boolean = true) {
+        binding.menuPanel.isVisible = false
+        if (refocusEntry) binding.btnMenu.requestFocus()
+    }
+
+    private fun toggleMenuPanel() {
+        if (binding.menuPanel.isVisible) hideMenuPanel() else showMenuPanel()
+    }
+
+    /** 菜单项统一出口：先收面板再执行动作，避免返回时面板还悬在海报上 */
+    private fun runMenuAction(action: () -> Unit) {
+        hideMenuPanel(refocusEntry = false)
+        action()
+    }
+
+    private fun openParentSettings() {
+        startActivity(Intent(this, ParentSettingsActivity::class.java))
+    }
+
+    /** 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页 */
+    private fun openHistory() {
+        startActivity(Intent(this, HistoryActivity::class.java))
+    }
+
+    /** 不等着整库同步，直接进网盘挑一集看 */
+    private fun openAlist() {
+        startActivity(Intent(this, RemoteBrowserActivity::class.java))
+    }
+
+    /** 直播频道墙：订阅里的台会全部展示，所以进门前先要家长 PIN */
+    private fun openLive() {
+        lifecycleScope.launch {
+            val changed = ServiceLocator.settings.pinChanged()
+            val expected = ServiceLocator.settings.pin()
+            PinDialog(
+                activity = this@MainActivity,
+                title = getString(R.string.live_pin_title),
+                expected = expected,
+                isDefaultPin = !changed,
+                onSuccess = {
+                    startActivity(Intent(this@MainActivity, LiveActivity::class.java))
+                }
+            ).show()
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU && event.isLongPress) {
             startActivity(Intent(this, ParentSettingsActivity::class.java))
+            return true
+        }
+
+        // 菜单面板开着：BACK 只收面板，不退出应用
+        if (binding.menuPanel.isVisible && event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode == KeyEvent.KEYCODE_BACK
+        ) {
+            hideMenuPanel()
             return true
         }
 
@@ -259,28 +304,24 @@ class MainActivity : AppCompatActivity() {
                         if (position != RecyclerView.NO_POSITION && position < GRID_SPAN) {
                             // 先回到当前选中的分类，找不到就落到第一个
                             val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
-                            (target ?: binding.btnRefresh).requestFocus()
+                            (target ?: binding.btnMenu).requestFocus()
                             return true
                         }
                     }
                     // 空状态里的主按钮按上：回到当前选中的分类
                     if (binding.btnOpenAlist.hasFocus()) {
                         val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
-                        (target ?: binding.btnRefresh).requestFocus()
+                        (target ?: binding.btnMenu).requestFocus()
                         return true
                     }
-                    // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
-                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
-                    ) {
+                    // 顶栏已是最上沿：分类和菜单按钮同处一行，按上不再横向跳，避免焦点乱跑
+                    if (chips.any { it.hasFocus() } || binding.btnMenu.hasFocus()) {
                         return true
                     }
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
-                    ) {
+                    if (chips.any { it.hasFocus() } || binding.btnMenu.hasFocus()) {
                         if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
                             // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
                             binding.btnOpenAlist.requestFocus()

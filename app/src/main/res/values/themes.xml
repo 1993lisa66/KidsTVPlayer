@@ -65,6 +65,24 @@
         <item name="android:singleLine">true</item>
     </style>
 
+    <!-- 右上角下拉菜单里的一行：图标 + 文字，整行可聚焦 -->
+    <style name="WidgetMenuItem">
+        <item name="android:layout_width">200dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:background">@drawable/bg_menu_item</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:drawablePadding">12dp</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
     <!-- 屏幕数字键盘按键：聚焦时底色变亮蓝，文字转深色保证对比度 -->
     <style name="WidgetKeypad">
         <item name="android:layout_width">104dp</item>

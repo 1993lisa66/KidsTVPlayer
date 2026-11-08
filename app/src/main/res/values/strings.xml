@@ -16,6 +16,7 @@
     <string name="main_alist">网盘</string>
     <string name="main_history">历史</string>
     <string name="main_live">直播</string>
+    <string name="main_menu">菜单</string>
 
     <!-- 直播频道页（全部展示，进门要家长 PIN） -->
     <string name="live_title">直播</string>
