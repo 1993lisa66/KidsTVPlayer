@@ -239,8 +239,25 @@ class RestOverlayActivity : AppCompatActivity() {
     }
 
     private fun openParentSettings() {
-        startActivity(Intent(this, ParentSettingsActivity::class.java))
-        finish()
+        // 家长设置页自身的 PIN 已前置到入口，这条路径也要先验证
+        if (challengeShowing) return
+        challengeShowing = true
+        lifecycleScope.launch {
+            val changed = ServiceLocator.settings.pinChanged()
+            val expected = ServiceLocator.settings.pin()
+            PinDialog(
+                activity = this@RestOverlayActivity,
+                title = getString(R.string.parent_pin_title),
+                expected = expected,
+                isDefaultPin = !changed,
+                onSuccess = {
+                    challengeShowing = false
+                    startActivity(Intent(this@RestOverlayActivity, ParentSettingsActivity::class.java))
+                    finish()
+                },
+                onDismiss = { challengeShowing = false }
+            ).show()
+        }
     }
 
     companion object {

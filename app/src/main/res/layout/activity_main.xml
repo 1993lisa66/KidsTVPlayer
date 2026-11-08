@@ -19,7 +19,7 @@
 
     <!--
         单行顶栏：左侧分类（宽度受权重限制，超出横向滚动）+ 右侧固定操作按钮。
-        分类再多也只在左半边滚动，永远挤不到右边三个按钮。
+        分类再多也只在左半边滚动，永远挤不到右边两个按钮。
     -->
     <LinearLayout
         android:id="@+id/header"
@@ -101,31 +101,7 @@
                 android:text="@string/main_history"
                 android:textAllCaps="false" />
 
-            <!-- 网盘 / 直播两个独立入口；合并的「网盘直播」入口收在家长设置页里 -->
-            <Button
-                android:id="@+id/btn_alist"
-                style="@style/WidgetButtonFocus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:drawableStart="@drawable/ic_cloud"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:text="@string/main_alist"
-                android:textAllCaps="false" />
-
-            <Button
-                android:id="@+id/btn_live"
-                style="@style/WidgetButtonFocus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:drawableStart="@drawable/ic_live"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:text="@string/main_live"
-                android:textAllCaps="false" />
-
+            <!-- 网盘 / 直播入口收进家长设置页：进家长页要过 PIN，孩子摸不到 -->
             <Button
                 android:id="@+id/btn_parent"
                 style="@style/WidgetButtonFocus"

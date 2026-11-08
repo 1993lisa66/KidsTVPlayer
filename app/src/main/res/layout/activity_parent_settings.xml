@@ -153,16 +153,32 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:text="@string/parent_reset_today" />
+        </LinearLayout>
 
-            <!-- 网盘 + 直播合并入口：tab 切换，已在家长 PIN 门后，不再二次验证 -->
+        <!-- 网盘 / 直播独立入口：从首页顶栏挪进来，本页已在 PIN 门后免二次验证。
+             单独成行：和扫描按钮挤一行会横向溢出屏幕，溢出区的按钮拿不到焦点 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
             <Button
-                android:id="@+id/btn_hub"
+                android:id="@+id/btn_cloud"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:drawableStart="@drawable/ic_cloud"
+                android:text="@string/main_alist" />
+
+            <Button
+                android:id="@+id/btn_live"
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:drawableStart="@drawable/ic_live"
-                android:text="@string/main_hub" />
+                android:text="@string/main_live" />
         </LinearLayout>
 
         <LinearLayout

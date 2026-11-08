@@ -31,7 +31,6 @@ import java.io.File
 class ParentSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityParentSettingsBinding
-    private var authorized = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,20 +40,9 @@ class ParentSettingsActivity : AppCompatActivity() {
 
         renderWebEntry()
 
-        lifecycleScope.launch {
-            val changed = ServiceLocator.settings.pinChanged()
-            val expected = ServiceLocator.settings.pin()
-            PinDialog(
-                activity = this@ParentSettingsActivity,
-                title = getString(R.string.parent_title),
-                expected = expected,
-                isDefaultPin = !changed,
-                onSuccess = {
-                    authorized = true
-                    loadSettings()
-                }
-            ).show()
-        }
+        // PIN 验证已前置到入口（首页 / 休息页都要先答对「家长设置 · 家长 PIN」才进这里），
+        // 页面里不再重复弹，进来即可直接操作。
+        loadSettings()
     }
 
     /**
@@ -82,7 +70,8 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.rowSession, binding.rowExtra,
             binding.rowCooldown, binding.rowDifficulty,
             binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
-            binding.btnImportKey, binding.btnReset, binding.btnHub
+            binding.btnImportKey, binding.btnReset,
+            binding.btnCloud, binding.btnLive
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
@@ -135,12 +124,12 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.btnImportKey.setOnClickListener { importKeyFromUsb() }
             binding.btnReset.setOnClickListener { resetToday() }
             binding.btnSyncAlist.setOnClickListener { syncAlist() }
-            // 网盘+直播合并入口：家长设置本身已在 PIN 门后，这里不再二次验证
-            binding.btnHub.setOnClickListener {
-                startActivity(
-                    Intent(this@ParentSettingsActivity, HubActivity::class.java)
-                        .putExtra(HubActivity.EXTRA_TAB, HubActivity.TAB_CLOUD)
-                )
+            // 网盘 / 直播两个独立入口：本页已在家长 PIN 门后，进来免二次验证
+            binding.btnCloud.setOnClickListener {
+                startActivity(Intent(applicationContext, RemoteBrowserActivity::class.java))
+            }
+            binding.btnLive.setOnClickListener {
+                startActivity(Intent(applicationContext, LiveActivity::class.java))
             }
 
             refreshUsage()

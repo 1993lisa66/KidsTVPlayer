@@ -21,7 +21,9 @@ class PinDialog(
     private val title: String,
     private val expected: String,
     private val isDefaultPin: Boolean,
-    private val onSuccess: () -> Unit
+    private val onSuccess: () -> Unit,
+    /** 面板被关掉（答错 3 次或按返回）时回调；调用方用它复位自己的弹层状态 */
+    private val onDismiss: (() -> Unit)? = null
 ) {
 
     private val binding = DialogPinBinding.inflate(LayoutInflater.from(activity))
@@ -43,6 +45,9 @@ class PinDialog(
         .setView(binding.root)
         .setCancelable(true)
         .create()
+        .apply {
+            onDismiss?.let { callback -> setOnDismissListener { if (!done) callback() } }
+        }
 
     fun show() {
         binding.pinTitle.text = title

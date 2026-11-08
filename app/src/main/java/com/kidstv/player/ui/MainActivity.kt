@@ -97,21 +97,15 @@ class MainActivity : AppCompatActivity() {
 
         // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件。
         // 顶部不再放「刷新」：扫描入口收进家长中心（那里还能顺带重刮封面）。
-        binding.btnParent.setOnClickListener {
-            startActivity(Intent(this, ParentSettingsActivity::class.java))
-        }
-        // 网盘 / 直播两个独立页面，都过家长 PIN（网盘里是未经过滤的整盘内容）。
-        // 合并的「网盘直播」入口收在家长设置页里。
-        binding.btnAlist.setOnClickListener { openWithPin(R.string.remote_pin_title) {
-            startActivity(Intent(this@MainActivity, RemoteBrowserActivity::class.java))
+        // 进入流程与网盘一致：先过 PIN，答对才进页面。
+        binding.btnParent.setOnClickListener { openWithPin(R.string.parent_pin_title) {
+            startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
         } }
+        // 网盘 / 直播入口已收进家长设置页（家长页本身就在 PIN 门后，免二次验证）。
         // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
-        binding.btnLive.setOnClickListener { openWithPin(R.string.live_pin_title) {
-            startActivity(Intent(this@MainActivity, LiveActivity::class.java))
-        } }
         binding.btnOpenAlist.setOnClickListener { openWithPin(R.string.remote_pin_title) {
             startActivity(Intent(this@MainActivity, RemoteBrowserActivity::class.java))
         } }
@@ -155,7 +149,7 @@ class MainActivity : AppCompatActivity() {
      * 延迟 [AUTO_START_DELAY_MS] 再判：休息状态是 [checkLockOnLaunch] 协程里算出来的，
      * 早于它判断会把正该被遮罩挡住的孩子送进直播。
      */
-    /** 开机直接看直播：走合并页的直播 tab，家长配置的免 PIN 通道 */
+    /** 开机直接看直播：家长配置的免 PIN 通道，直接进直播页 */
     private fun maybeAutoStartLive(recreated: Boolean) {
         // 旋屏 / Activity 重建不重复跳，否则从直播页返回会被立刻弹回去
         if (recreated) return
@@ -165,10 +159,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val live = ServiceLocator.settings.live()
                 if (live.usable && live.autoStart) {
-                    startActivity(
-                        Intent(this@MainActivity, HubActivity::class.java)
-                            .putExtra(HubActivity.EXTRA_TAB, HubActivity.TAB_LIVE)
-                    )
+                    startActivity(Intent(this@MainActivity, LiveActivity::class.java))
                 }
             }
         }, AUTO_START_DELAY_MS)
@@ -244,7 +235,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU && event.isLongPress) {
-            startActivity(Intent(this, ParentSettingsActivity::class.java))
+            openWithPin(R.string.parent_pin_title) {
+                startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
+            }
             return true
         }
 
@@ -275,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
                     if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnLive.hasFocus()
+                        binding.btnHistory.hasFocus()
                     ) {
                         return true
                     }
@@ -283,7 +276,7 @@ class MainActivity : AppCompatActivity() {
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnLive.hasFocus()
+                        binding.btnHistory.hasFocus()
                     ) {
                         if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
                             // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
