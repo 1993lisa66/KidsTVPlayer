@@ -11,12 +11,11 @@
     <string name="hint_main">方向键选择 · OK 进入合集</string>
     <string name="hint_episodes">OK 播放 · 长按 OK 设置封面 · 返回键回海报墙</string>
 
-    <string name="main_parent">家长中心</string>
-    <string name="main_refresh">重新扫描</string>
-    <string name="main_alist">网盘资源</string>
-    <string name="main_history">观看历史</string>
-    <string name="main_live">直播频道</string>
-    <string name="main_menu">菜单</string>
+    <string name="main_parent">家长</string>
+    <string name="main_refresh">刷新</string>
+    <string name="main_alist">网盘</string>
+    <string name="main_history">历史</string>
+    <string name="main_live">直播</string>
 
     <!-- 直播频道页（全部展示，进门要家长 PIN） -->
     <string name="live_title">直播</string>

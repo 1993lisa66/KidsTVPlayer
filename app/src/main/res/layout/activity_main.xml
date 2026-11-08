@@ -18,9 +18,8 @@
         android:paddingBottom="88dp" />
 
     <!--
-        单行顶栏：左侧分类（宽度受权重限制，超出横向滚动）+ 右侧一个「⋮ 菜单」图标。
-        刷新 / 历史 / 网盘 / 直播 / 家长五个入口全部收进 [menu_panel] 下拉面板，
-        顶栏只留分类，分类再多也放得下。
+        单行顶栏：左侧分类（宽度受权重限制，超出横向滚动）+ 右侧固定操作按钮。
+        分类再多也只在左半边滚动，永远挤不到右边三个按钮。
     -->
     <LinearLayout
         android:id="@+id/header"
@@ -41,7 +40,7 @@
             android:paddingEnd="40dp"
             android:paddingBottom="10dp">
 
-            <!-- 分类胶囊：占满菜单按钮之外的剩余宽度，内容超出时在自身范围内横向滚动 -->
+            <!-- 分类胶囊：占满按钮之外的剩余宽度，内容超出时在自身范围内横向滚动 -->
             <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -84,17 +83,70 @@
                     android:focusable="false" />
             </FrameLayout>
 
-            <TextView
-                android:id="@+id/btn_menu"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
-                android:layout_marginStart="14dp"
-                android:background="@drawable/bg_menu_button"
-                android:contentDescription="@string/main_menu"
-                android:gravity="center"
-                android:drawableStart="@drawable/ic_menu"
-                android:focusable="true"
-                android:clickable="true" />
+            <View
+                android:layout_width="1dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="14dp"
+                android:background="@color/stroke_card" />
+
+            <Button
+                android:id="@+id/btn_refresh"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:drawableStart="@drawable/ic_refresh"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_refresh"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_history"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_history"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_history"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_alist"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_cloud"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_alist"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_live"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_live"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_live"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_parent"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_gear"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_parent"
+                android:textAllCaps="false" />
         </LinearLayout>
 
         <!-- 栏底收边：海报滚到顶栏下方时柔和淡出 -->
@@ -102,54 +154,6 @@
             android:layout_width="match_parent"
             android:layout_height="20dp"
             android:background="@drawable/bg_fade_down" />
-    </LinearLayout>
-
-    <!--
-        右侧全高抽屉菜单：点 [btn_menu] 展开，高度与屏幕一致。
-        顶部留出顶栏高度，五个入口竖排在抽屉上段。
-    -->
-    <LinearLayout
-        android:id="@+id/menu_panel"
-        android:layout_width="300dp"
-        android:layout_height="match_parent"
-        android:layout_gravity="end"
-        android:background="@drawable/bg_menu_drawer"
-        android:elevation="12dp"
-        android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingTop="108dp"
-        android:paddingEnd="24dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/menu_live"
-            style="@style/WidgetMenuItem"
-            android:drawableStart="@drawable/ic_live"
-            android:text="@string/main_live" />
-
-        <TextView
-            android:id="@+id/menu_history"
-            style="@style/WidgetMenuItem"
-            android:drawableStart="@drawable/ic_history"
-            android:text="@string/main_history" />
-
-        <TextView
-            android:id="@+id/menu_alist"
-            style="@style/WidgetMenuItem"
-            android:drawableStart="@drawable/ic_cloud"
-            android:text="@string/main_alist" />
-
-        <TextView
-            android:id="@+id/menu_refresh"
-            style="@style/WidgetMenuItem"
-            android:drawableStart="@drawable/ic_refresh"
-            android:text="@string/main_refresh" />
-
-        <TextView
-            android:id="@+id/menu_parent"
-            style="@style/WidgetMenuItem"
-            android:drawableStart="@drawable/ic_gear"
-            android:text="@string/main_parent" />
     </LinearLayout>
 
     <!-- 空状态：没插 U 盘 / 库为空时给一个明确的下一步 -->
