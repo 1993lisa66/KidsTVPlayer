@@ -71,7 +71,7 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.rowCooldown, binding.rowDifficulty,
             binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
             binding.btnImportKey, binding.btnReset,
-            binding.btnCloud, binding.btnLive
+            binding.btnSyncAlist, binding.btnCloud, binding.btnLive
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */

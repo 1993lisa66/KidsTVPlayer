@@ -139,16 +139,16 @@
     <string name="parent_tmdb_proxy">TMDB 代理地址（可留空）</string>
     <string name="parent_media_root">U 盘媒体目录</string>
     <string name="parent_detect">检测 U 盘目录</string>
-    <string name="parent_rescan">重新扫描全部媒体</string>
-    <string name="parent_scrape">刮削未完成条目</string>
-    <string name="parent_rescrape_all">清空封面并重新刮削</string>
+    <string name="parent_rescan">重新扫描</string>
+    <string name="parent_scrape">生成封面</string>
+    <string name="parent_rescrape_all">重刮全部</string>
     <string name="parent_rescrape_started">已开始重新刮削全部媒体，进度显示在首页状态栏</string>
     <string name="parent_verify_key">校验 TMDB Key</string>
     <string name="parent_key_empty">请先填写 TMDB API Key</string>
     <string name="parent_key_checking">正在校验 Key…</string>
     <string name="parent_key_ok">Key 有效，可以开始刮削</string>
     <string name="parent_key_bad">Key 无效或网络不可达，可尝试填写代理地址</string>
-    <string name="parent_reset_today">重置今日计时</string>
+    <string name="parent_reset_today">重置计时</string>
     <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_save">保存设置</string>
     <string name="parent_saved">已保存</string>
@@ -166,7 +166,7 @@
     <string name="num_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
     <string name="num_extra">答对后续看时长（分钟，0=同单次）</string>
     <string name="num_pin">家长密码（4 位数字）</string>
-    <string name="parent_import_key">从 U 盘导入 Key</string>
+    <string name="parent_import_key">导入密钥</string>
     <string name="parent_import_ok">已从 %1$s 导入 Key 与代理地址</string>
     <string name="parent_import_missing">U 盘根目录没有 tmdb_key.txt（第一行 Key，第二行代理地址）</string>
 
@@ -182,6 +182,15 @@
     <string name="parent_remote_synced">%1$s：%2$s · 媒体库里有 %3$d 个网盘视频</string>
     <string name="parent_remote_not_synced">%1$s：%2$s · 还没同步过，点右边开始</string>
     <string name="parent_remote_sync">同步网盘</string>
+    <string name="parent_open_cloud">打开网盘</string>
+    <string name="parent_desc_rescan">重新扫描全部媒体</string>
+    <string name="parent_desc_scrape">刮削未完成条目</string>
+    <string name="parent_desc_rescrape_all">清空封面并重新刮削</string>
+    <string name="parent_desc_cloud">网盘入口：浏览 Alist 上的全部视频</string>
+    <string name="parent_desc_live">直播入口：播放 M3U 订阅的频道</string>
+    <string name="parent_desc_import_key">从 U 盘导入 TMDB Key</string>
+    <string name="parent_desc_reset">把今日已看的分钟数清零</string>
+    <string name="parent_open_live">进入直播</string>
     <string name="parent_remote_syncing">开始同步网盘…</string>
     <string name="parent_remote_syncing_count">同步网盘：%1$d 个目录 / %2$d 个视频</string>
     <string name="parent_remote_sync_done">网盘同步完成：%1$d 个视频</string>
