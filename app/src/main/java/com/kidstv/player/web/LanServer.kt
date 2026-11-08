@@ -6,6 +6,7 @@ import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.WatchConfig
+import com.kidstv.player.data.live.LiveConfig
 import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceKind
@@ -169,6 +170,8 @@ class LanServer(
             "/api/source/test" -> respondJson(socket, 200, testAlist(request.form))
             "/api/alist/browse" -> respondJson(socket, 200, browseAlist(request.query))
             "/api/source/browse" -> respondJson(socket, 200, browseAlist(request.query))
+            "/api/live" -> respondJson(socket, 200, saveLive(request.form))
+            "/api/live/test" -> respondJson(socket, 200, testLive(request.form))
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
             "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
             "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
@@ -286,6 +289,65 @@ class LanServer(
             // 网盘节点：source 是新名字，alist 保留给老脚本（同一个对象，内容完全一致）
             .put("source", sourceState)
             .put("alist", sourceState)
+            .put("live", buildLiveState())
+    }
+
+    /**
+     * 直播节点。
+     *
+     * 只回地址和开关：分组不作为白名单，电视上会把订阅里的频道全部展示出来。
+     */
+    private suspend fun buildLiveState(): JSONObject {
+        val live = settings.live()
+        return JSONObject()
+            .put("url", live.url)
+            .put("enabled", live.enabled)
+            .put("usable", live.usable)
+    }
+
+    /**
+     * 保存直播订阅。
+     *
+     * 改完立刻 [LiveRepository.invalidate]：家长在手机上点完保存，
+     * 电视上直接进「直播」就该是新配置，不用等 5 分钟缓存过期。
+     */
+    private fun saveLive(form: Map<String, String>): JSONObject = runBlocking {
+        if (form.isEmpty()) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "空请求")
+        }
+        val old = settings.live()
+        val config = LiveConfig(
+            url = form["url"]?.trim() ?: old.url,
+            enabled = form.boolOr("enabled", old.enabled)
+        )
+        settings.saveLive(config)
+        ServiceLocator.live.invalidate()
+        Log.i(TAG, "网页端更新直播订阅：${config.url} enabled=${config.enabled}")
+        JSONObject().put("ok", true).put("live", buildLiveState())
+    }
+
+    /** 测试订阅：拉一遍 m3u，把总频道数和分组清单回给网页端做个预览 */
+    private fun testLive(form: Map<String, String>): JSONObject = runBlocking {
+        val saved = settings.live()
+        val url = form["url"]?.trim()?.ifBlank { saved.url } ?: saved.url
+        if (url.isBlank()) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没填 M3U 订阅地址")
+        }
+        runCatching { ServiceLocator.live.probe(url) }.fold(
+            { probe ->
+                val array = JSONArray()
+                probe.groups.forEach { group ->
+                    array.put(JSONObject().put("name", group.name).put("count", group.count))
+                }
+                JSONObject()
+                    .put("ok", true)
+                    .put("total", probe.total)
+                    .put("groups", array)
+            },
+            { error ->
+                JSONObject().put("ok", false).put("error", error.message ?: "订阅读取失败")
+            }
+        )
     }
 
     /**

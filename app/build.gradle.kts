@@ -14,8 +14,8 @@ android {
         applicationId = "com.kidstv.player"
         minSdk = 26
         targetSdk = 28          // 关键：规避 scoped storage / 前台服务类型等限制
-        versionCode = 28
-        versionName = "1.13.0"
+        versionCode = 30
+        versionName = "1.14.1"
 
         // 目标机 MiTV-ASTP0 为 32 位四核，只打 armeabi-v7a
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -99,6 +99,8 @@ dependencies {
 
     // 播放：ExoPlayer 负责硬解（省电、4K 流畅），libVLC 只做兜底
     implementation("androidx.media3:media3-exoplayer:1.2.1")
+    // 直播源几乎都是 HLS，HLS 解析在单独模块里，不加这个连 m3u8 都放不了
+    implementation("androidx.media3:media3-exoplayer-hls:1.2.1")
     implementation("androidx.media3:media3-ui:1.2.1")
 
     // 兜底内核：ExoPlayer 硬解不了（RMVB / WMV / HEVC 10bit / 压制异常）时同位置重播。

@@ -74,6 +74,11 @@
             android:exported="false"
             android:screenOrientation="landscape" />
 
+        <activity
+            android:name=".ui.LiveActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <service
             android:name=".watch.WatchTimerService"
             android:exported="false" />

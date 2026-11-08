@@ -111,6 +111,22 @@ class MainActivity : AppCompatActivity() {
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
+        // 直播频道墙：订阅里的台会全部展示，所以进门前先要家长 PIN
+        binding.btnLive.setOnClickListener {
+            lifecycleScope.launch {
+                val changed = ServiceLocator.settings.pinChanged()
+                val expected = ServiceLocator.settings.pin()
+                PinDialog(
+                    activity = this@MainActivity,
+                    title = getString(R.string.live_pin_title),
+                    expected = expected,
+                    isDefaultPin = !changed,
+                    onSuccess = {
+                        startActivity(Intent(this@MainActivity, LiveActivity::class.java))
+                    }
+                ).show()
+            }
+        }
         binding.btnOpenAlist.setOnClickListener {
             startActivity(Intent(this, RemoteBrowserActivity::class.java))
         }

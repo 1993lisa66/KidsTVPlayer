@@ -125,6 +125,18 @@
                 android:textAllCaps="false" />
 
             <Button
+                android:id="@+id/btn_live"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_live"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_live"
+                android:textAllCaps="false" />
+
+            <Button
                 android:id="@+id/btn_parent"
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"

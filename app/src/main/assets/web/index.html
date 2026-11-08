@@ -227,6 +227,26 @@
   </div>
 
   <div class="card">
+    <h2>直播 <span class="tag" id="liveTag">未配置</span></h2>
+    <div class="muted">只显示你勾选的分组。电视首页「直播」进频道墙，孩子看不到名单之外的台。</div>
+    <label>M3U 订阅地址</label>
+    <input type="text" id="liveUrl" placeholder="http://192.168.5.18:1905/interface.m3u" autocomplete="off">
+    <div class="muted" id="liveHint" style="margin-top:8px"></div>
+    <div class="grid-btns" style="margin-top:10px">
+      <button onclick="saveLive()">保存配置</button>
+      <button onclick="testLive()">预览订阅</button>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+      <input type="checkbox" id="liveEnabled" style="width:auto">
+      <span>启用直播</span>
+    </label>
+    <div class="muted" id="liveGroups" style="margin-top:8px">点「预览订阅」看看这份源里有多少频道、分了哪些组</div>
+    <div class="muted" style="margin-top:6px">
+      电视上会展示订阅里的全部频道；进入直播页需要先输入家长 PIN。
+    </div>
+  </div>
+
+  <div class="card">
     <h2>分类 <span class="tag">刮削完成后自动打标，可手动改</span></h2>
     <div style="max-height:420px;overflow:auto;margin-top:6px">
       <table>
@@ -383,6 +403,7 @@ function render(d) {
       : '未检测到额外挂载点';
   }
   renderSource(d);
+  renderLive(d);
   renderCategories(d);
 }
 
@@ -430,6 +451,50 @@ async function testSource() {
     rootPath: $('alistRoot').value.trim() || '/'
   });
   toast(r.ok ? r.message : (r.error || '连接失败'), !r.ok);
+}
+
+/* ---------- 直播 ---------- */
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+/** 直播卡片：状态 + 表单回填（打字时不覆盖） */
+function renderLive(d) {
+  const l = d.live || {};
+  $('liveTag').textContent = l.usable ? '已启用' : (l.url ? '未启用' : '未配置');
+  $('liveHint').textContent = l.url
+    ? '电视上点「直播」要先输家长 PIN，进去后展示订阅里的全部频道'
+    : '填好地址并点「预览订阅」确认能读到频道，再勾选启用';
+
+  if (!isEditing()) {
+    $('liveUrl').value = l.url || '';
+    $('liveEnabled').checked = !!l.enabled;
+  }
+}
+
+async function testLive() {
+  const url = $('liveUrl').value.trim();
+  if (!url) { toast('先填订阅地址', true); return; }
+  toast('正在读取订阅…');
+  const r = await api('/api/live/test', { url });
+  if (!r.ok) { toast(r.error || '读取失败', true); return; }
+  const groups = (r.groups || [])
+    .map(g => `${esc(g.name || '未分组')}（${g.count}）`)
+    .join(' · ');
+  $('liveGroups').textContent = `共 ${r.total} 个频道，${(r.groups || []).length} 个分组：${groups}`;
+  toast(`读取成功：${r.total} 个频道`);
+}
+
+async function saveLive() {
+  const r = await api('/api/live', {
+    url: $('liveUrl').value.trim(),
+    enabled: $('liveEnabled').checked ? 'true' : 'false'
+  });
+  toast(r.ok ? '直播配置已保存' : (r.error || '保存失败'), !r.ok);
+  if (r.ok) refresh();
 }
 
 /** 目录浏览：点文件夹会把「起始目录」填成该路径，省得手打 */

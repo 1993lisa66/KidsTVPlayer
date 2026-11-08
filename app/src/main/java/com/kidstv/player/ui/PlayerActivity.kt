@@ -20,6 +20,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
@@ -78,6 +79,18 @@ class PlayerActivity : AppCompatActivity() {
     private var directPath: String? = null
 
     /**
+     * 直播模式。
+     *
+     * 直播与点播的差别全在这一对字段上：有值就说明这次不是播文件，
+     * 那么「续播位置 / 进度写库 / 自动连播 / 片尾判定」全部不适用 ——
+     * 时长是无限的，看完就是断流。断流时按 [MAX_LIVE_RETRIES] 重连，
+     * 连不上再交给 libVLC 兜底。
+     */
+    private var liveUrl: String? = null
+    private var liveTitle: String? = null
+    private var liveRetries = 0
+
+    /**
      * 自动连播所属的合集。0 表示不连播（Alist 浏览点播）。
      *
      * 播完一集接着播下一集是这个场景的默认期待：孩子看的是连续剧集，
@@ -128,7 +141,9 @@ class PlayerActivity : AppCompatActivity() {
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
         // Alist 浏览点播：没有 mediaId，直接给远端路径
         val remotePath = intent.getStringExtra(EXTRA_REMOTE_PATH)?.takeIf { it.isNotBlank() }
-        if (mediaId == 0L && remotePath == null) {
+        liveUrl = intent.getStringExtra(EXTRA_LIVE_URL)?.takeIf { it.isNotBlank() }
+        liveTitle = intent.getStringExtra(EXTRA_LIVE_TITLE)
+        if (mediaId == 0L && remotePath == null && liveUrl == null) {
             finish()
             return
         }
@@ -147,6 +162,20 @@ class PlayerActivity : AppCompatActivity() {
             item = media
             directPath = remotePath
             savedPosition = resumePositionOf(media)
+
+            // 直播：没有进度概念，休息判定与计时照旧（孩子的时长额度对直播一样管用）
+            val live = liveUrl
+            if (live != null) {
+                val liveRest = WatchController.state.value.restReason
+                if (liveRest != null) {
+                    launchRest(liveRest)
+                    return@launch
+                }
+                startWatchService()
+                startLive(live)
+                observeRestState()
+                return@launch
+            }
             // 合集页会显式带着 id 过来；从首页「继续观看」进来时没有，
             // 就回落到这一集自己所属的合集，两种入口都能连播。
             collectionId = intent.getLongExtra(EXTRA_COLLECTION_ID, 0L)
@@ -231,6 +260,12 @@ class PlayerActivity : AppCompatActivity() {
         releasePlayer()
         binding.error.isVisible = false
 
+        // 直播：休息解锁后回到这里，直播没法「续播」，重连当前这一路即可
+        liveUrl?.let { url ->
+            startLive(url)
+            return
+        }
+
         if (remotePathOf() != null) {
             lifecycleScope.launch { playRemote(positionMs) }
             return
@@ -288,12 +323,84 @@ class PlayerActivity : AppCompatActivity() {
         startPlayer(Uri.parse(url), positionMs)
     }
 
+    /**
+     * 直播起播。
+     *
+     * 不走 [playRemote]：直播地址是订阅里现成的完整 URL，不需要换签名直链，
+     * 也没有任何进度要恢复。计时服务在调用方已经拉起，这里的责任只有「把画面放出来」。
+     */
+    private fun startLive(url: String) {
+        binding.error.isVisible = false
+        Log.i(TAG, "直播间起播「${liveTitle ?: ""}」url=${url.take(140)}")
+        startPlayer(Uri.parse(url), 0L)
+    }
+
+    /**
+     * 直播断流重连。
+     *
+     * 直播流被 CDN 掐断是常态（尤其免费源），不该像点播那样弹错误页让孩子干瞪眼。
+     * 先由 ExoPlayer 自己重试 [MAX_LIVE_RETRIES] 次，仍旧不行就换 libVLC —— 它对
+     * 来源杂乱、时间戳不规范的流宽容得多。
+     */
+    private fun reconnectLive() {
+        if (isFinishing || isDestroyed) return
+        val url = liveUrl ?: return
+
+        // 已经在用 libVLC：再给两次机会，还断就认了
+        if (fellBack) {
+            if (liveRetries >= MAX_LIVE_RETRIES) {
+                Log.e(TAG, "直播在 libVLC 上也放不出来，放弃")
+                showError(getString(R.string.player_error_vlc))
+                return
+            }
+            liveRetries++
+            Log.w(TAG, "libVLC 侧断流，第 $liveRetries 次重连")
+            startVlc(Uri.parse(url), 0L)
+            return
+        }
+
+        if (liveRetries >= MAX_LIVE_RETRIES) {
+            Log.w(TAG, "直播重连 $liveRetries 次仍失败，切 libVLC 兜底")
+            liveRetries = 0
+            startVlc(Uri.parse(url), 0L, getString(R.string.player_fallback))
+            return
+        }
+
+        liveRetries++
+        Log.w(TAG, "直播断流，第 $liveRetries 次重连")
+        showOsd(
+            getString(R.string.live_reconnecting, liveRetries),
+            getString(R.string.live_osd_live),
+            2_400
+        )
+        osdHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            liveUrl?.let { startPlayer(Uri.parse(it), 0L) }
+        }, LIVE_RETRY_DELAY_MS)
+    }
+
+    /**
+     * 这个地址该按 HLS 还是普通媒体源处理。
+     *
+     * DefaultMediaSourceFactory 靠后缀猜类型，而直播地址经常没有 `.m3u8`
+     * （`/live/123?token=xxx` 这种），猜错就是「无法解析的内容」。
+     * 所以直播默认按 HLS，只有明确是 flv / mp4 的才交给渐进式解码。
+     */
+    private fun isHlsLive(uri: Uri): Boolean {
+        val path = uri.path?.lowercase().orEmpty()
+        return when {
+            path.endsWith(".m3u8") || path.endsWith(".m3u") -> true
+            liveUrl == null -> false
+            path.endsWith(".flv") || path.endsWith(".mp4") -> false
+            else -> true
+        }
+    }
+
     @OptIn(UnstableApi::class)
     private fun startPlayer(uri: Uri, positionMs: Long) {
         releasePlayer()
         lastUri = uri
         vlcEnded = false
-
         // 一套 DataSource 同时服务 file:// 和 http(s)://：
         // DefaultDataSource 按 scheme 分发，底层 http 工厂统一带 UA —— 部分网盘（阿里云盘等）
         // 会校验 UA，不带直接 403；setAllowCrossProtocolRedirects 用于 http → https 的 CDN 跳转。
@@ -306,7 +413,15 @@ class PlayerActivity : AppCompatActivity() {
             .setDefaultRequestProperties(httpHeaders)
 
         val exo = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setMediaSourceFactory(
+                // 直播源九成是 HLS，且地址常常没有 .m3u8 后缀，必须显式给 HLS 工厂
+                if (isHlsLive(uri)) {
+                    HlsMediaSource.Factory(DefaultDataSource.Factory(this, http))
+                        .setAllowChunklessPreparation(true)
+                } else {
+                    DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
+                }
+            )
             .build()
         player = exo
         binding.playerView.player = exo
@@ -326,6 +441,15 @@ class PlayerActivity : AppCompatActivity() {
                     Player.STATE_READY -> {
                         osdHandler.removeCallbacks(hideOsd)
                         binding.osd.isVisible = false
+                        // 真的是画面出来了才清零重连计数：只在 BUFFERING 里打转不算
+                        if (liveUrl != null) {
+                            liveRetries = 0
+                            showOsd(
+                                liveTitle ?: getString(R.string.live_title),
+                                getString(R.string.live_osd_live),
+                                2_200
+                            )
+                        }
                         val duration = exo.duration
                         // 老数据可能没探测过时长（durationMs = 0），resumePositionOf 判不出片尾。
                         // 拿到真实时长后补一道：起播位置距结尾不足 TAIL_GUARD_MS 就从头重放。
@@ -359,6 +483,12 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     Player.STATE_ENDED -> {
+                        // 直播的 ENDED 是「这路流没了」，不是「这集看完了」：
+                        // 不能走 onEpisodeFinished（那会存进度并退出），要重连
+                        if (liveUrl != null) {
+                            reconnectLive()
+                            return
+                        }
                         // 播完了：savePosition 会把进度归一成 0（下次从头播），避免把片尾位置存进库
                         onEpisodeFinished()
                     }
@@ -379,6 +509,12 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "播放错误 code=${error.errorCodeName} ${error.message}", error)
+
+                // 直播：任何错误都先当作断流处理，不弹错误页
+                if (liveUrl != null) {
+                    reconnectLive()
+                    return
+                }
 
                 // 直链过期（Alist 重启 / token 失效）在长视频上很常见，
                 // 表现为播放到一半 403。这里自动重登、重取直链并续播一次。
@@ -468,6 +604,7 @@ class PlayerActivity : AppCompatActivity() {
             VlcEngine.Event.Playing -> {
                 osdHandler.removeCallbacks(hideOsd)
                 binding.osd.isVisible = false
+                if (liveUrl != null) liveRetries = 0
 
                 val duration = vlc?.durationMs ?: 0L
                 if (duration > 0L) {
@@ -485,6 +622,11 @@ class PlayerActivity : AppCompatActivity() {
 
             VlcEngine.Event.EndReached -> {
                 vlcEnded = true
+                // 直播的「播完」同样是流断了，重连而不是结束退出
+                if (liveUrl != null) {
+                    reconnectLive()
+                    return
+                }
                 onEpisodeFinished()
             }
 
@@ -712,30 +854,78 @@ class PlayerActivity : AppCompatActivity() {
             // 快进 / 快退：单击 10 秒，连按加长到 30 秒、1 分钟
             KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                // 直播是实时流，没有「快进」这回事，给一句提示比默默无反应好
+                if (liveUrl != null) {
+                    if (down && event.repeatCount == 0) {
+                        showOsd(
+                            getString(R.string.live_osd_no_seek),
+                            getString(R.string.live_osd_live),
+                            1_600
+                        )
+                    }
+                    return true
+                }
                 if (down) seekBy(seekStep(event.repeatCount))
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (liveUrl != null) {
+                    if (down && event.repeatCount == 0) {
+                        showOsd(
+                            getString(R.string.live_osd_no_seek),
+                            getString(R.string.live_osd_live),
+                            1_600
+                        )
+                    }
+                    return true
+                }
                 if (down) seekBy(-seekStep(event.repeatCount))
                 return true
             }
 
-            // 上 / 下切换播放速度
+            // 上 / 下切换播放速度（直播不适用）
             KeyEvent.KEYCODE_DPAD_UP -> {
+                if (liveUrl != null) {
+                    if (down && event.repeatCount == 0) {
+                        showOsd(
+                            getString(R.string.live_osd_no_speed),
+                            getString(R.string.live_osd_live),
+                            1_600
+                        )
+                    }
+                    return true
+                }
                 if (down) changeSpeed(1)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (liveUrl != null) {
+                    if (down && event.repeatCount == 0) {
+                        showOsd(
+                            getString(R.string.live_osd_no_speed),
+                            getString(R.string.live_osd_live),
+                            1_600
+                        )
+                    }
+                    return true
+                }
                 if (down) changeSpeed(-1)
                 return true
             }
 
             KeyEvent.KEYCODE_MENU -> {
                 if (down && event.repeatCount == 0) {
-                    showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
+                    showOsd(
+                        getString(
+                            if (liveUrl != null) R.string.live_osd_help
+                            else R.string.player_osd_help
+                        ),
+                        currentTimeLabel(),
+                        4000
+                    )
                 }
                 return true
             }
@@ -817,6 +1007,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun currentTimeLabel(): String {
+        // 直播没有时间轴，「00:12 / 45:00」这种标签毫无意义
+        if (liveUrl != null) return getString(R.string.live_osd_live)
         val position = positionNow()
         val duration = durationNow()
         return if (duration > 0L) {
@@ -874,6 +1066,16 @@ class PlayerActivity : AppCompatActivity() {
 
         /** Alist 网盘浏览点播：值是在 Alist 内的绝对路径，不经过媒体库 */
         const val EXTRA_REMOTE_PATH = "extra_remote_path"
+
+        /** 直播：直接给完整播放地址与频道名，不经过媒体库、不记进度 */
+        const val EXTRA_LIVE_URL = "extra_live_url"
+        const val EXTRA_LIVE_TITLE = "extra_live_title"
+
+        /** 直播断流最多重连几次（按到 0 后换 libVLC） */
+        private const val MAX_LIVE_RETRIES = 3
+
+        /** 重连前的等待：太短会在源恢复前把次数耗光 */
+        private const val LIVE_RETRY_DELAY_MS = 2_500L
 
         /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
         private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)

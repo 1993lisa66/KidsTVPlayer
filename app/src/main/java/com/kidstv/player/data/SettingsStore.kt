@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kidstv.player.data.live.LiveConfig
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceKind
 import kotlinx.coroutines.flow.Flow
@@ -101,6 +102,24 @@ class SettingsStore(private val context: Context) {
      */
     suspend fun remoteLastSync(): Long =
         context.dataStore.data.map { it[ALIST_LAST_SYNC] ?: 0L }.first()
+
+    // ---------- 直播订阅 ----------
+
+    val liveFlow: Flow<LiveConfig> = context.dataStore.data.map { p -> p.toLive() }
+
+    suspend fun live(): LiveConfig = liveFlow.first()
+
+    suspend fun saveLive(config: LiveConfig) {
+        context.dataStore.edit { p ->
+            p[LIVE_URL] = config.normalizedUrl
+            p[LIVE_ENABLED] = config.enabled
+        }
+    }
+
+    private fun Preferences.toLive(): LiveConfig = LiveConfig(
+        url = this[LIVE_URL] ?: "",
+        enabled = this[LIVE_ENABLED] ?: false
+    )
 
     suspend fun markRemoteSynced(at: Long = System.currentTimeMillis()) {
         context.dataStore.edit { it[ALIST_LAST_SYNC] = at }
@@ -268,6 +287,10 @@ class SettingsStore(private val context: Context) {
 
         /** 协议类型。WebDAV 支持是后加的，单独一个 key，缺省回落到 Alist */
         private val SOURCE_KIND = stringPreferencesKey("source_kind")
+
+        /** 直播订阅地址与开关。分组不作为白名单，只在频道墙里当浏览胶囊 */
+        private val LIVE_URL = stringPreferencesKey("live_url")
+        private val LIVE_ENABLED = booleanPreferencesKey("live_enabled")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")

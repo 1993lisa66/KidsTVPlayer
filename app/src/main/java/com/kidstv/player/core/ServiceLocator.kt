@@ -3,6 +3,7 @@ package com.kidstv.player.core
 import android.content.Context
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
+import com.kidstv.player.data.live.LiveRepository
 import com.kidstv.player.data.source.RemoteScanner
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceFactory
@@ -47,6 +48,9 @@ object ServiceLocator {
     }
 
     val scraper: ScrapeEngine by lazy { ScrapeEngine(appContext, repository, settings) }
+
+    /** 直播订阅：拉 m3u、解析、按分组白名单过滤。配置改了要 [LiveRepository.invalidate] */
+    val live: LiveRepository by lazy { LiveRepository(settings) }
 
     /**
      * 当前配置对应的网盘客户端。配置没变就复用同一个实例：

@@ -15,6 +15,22 @@
     <string name="main_refresh">刷新</string>
     <string name="main_alist">网盘</string>
     <string name="main_history">历史</string>
+    <string name="main_live">直播</string>
+
+    <!-- 直播频道墙（受限版：只显示家长勾选的分组） -->
+    <string name="live_title">直播</string>
+    <string name="live_loading">正在读取订阅…</string>
+    <string name="live_count">%1$d 个频道</string>
+    <string name="live_group_all">全部</string>
+    <string name="live_not_configured">还没有配置直播订阅。\n\n请在手机或电脑浏览器打开 %1$s 的「直播」卡片，填 M3U 订阅地址并启用。</string>
+    <string name="live_failed">读取直播订阅失败：%1$s\n\n按 MENU 重试</string>
+    <string name="live_empty">订阅里没有可用的频道。\n\n按 MENU 重新读取。</string>
+    <string name="live_pin_title">直播 · 家长 PIN</string>
+    <string name="live_osd_help">直播中 · 返回键回频道列表 · MENU 显示帮助</string>
+    <string name="live_osd_live">直播</string>
+    <string name="live_osd_no_seek">直播不能快进快退</string>
+    <string name="live_osd_no_speed">直播不能变速</string>
+    <string name="live_reconnecting">直播断了，正在重连（第 %1$d 次）…</string>
 
     <string name="empty_title">还没有影片</string>
     <string name="empty_note">把 U 盘插到电视上会自动扫描，也可以直接打开网盘挑一集。</string>
