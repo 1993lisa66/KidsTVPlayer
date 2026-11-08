@@ -2,70 +2,98 @@ package com.kidstv.player.ui
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
+import android.util.Log
 import android.view.KeyEvent
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.live.LiveChannel
 import com.kidstv.player.databinding.ActivityLiveBinding
-import com.kidstv.player.util.GridSpacingItemDecoration
 import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.launch
 
 /**
- * 直播频道墙。
+ * 直播频道墙：左侧分组栏 + 右侧单列列表。
  *
- * 展示订阅里的**全部**频道，不做白名单过滤；分组胶囊只是方便在几百个台里翻找。
- * 准入控制放在进门之前：首页点「直播」要先过家长 PIN（见 MainActivity），
- * 所以这里不需要再判一次。
+ * 展示订阅里的**全部**频道，不做白名单过滤；准入控制放在进门之前
+ * （首页点「直播」要先过家长 PIN，见 [MainActivity]），所以这里不再判一次。
  *
- * 和海报墙刻意保持一致：同一套分类胶囊、同一套 6 列网格、同一套焦点放大。
+ * 交互刻意做成遥控器最省事的那一套：
+ * - 左栏上下即切换分组（焦点落上去就换，不用按确认）
+ * - 右键进频道列表、左键回分组栏
+ * - 短按 OK 起播，长按 OK 收藏
  */
 class LiveActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLiveBinding
-    private val adapter = LiveChannelAdapter { play(it) }
+
+    private val railAdapter = LiveGroupAdapter { pick(it) }
+    private val listAdapter = LiveChannelAdapter(
+        onPlay = { play(it) },
+        onToggleFavorite = { toggleFavorite(it) }
+    )
 
     private var allChannels: List<LiveChannel> = emptyList()
-    private val chips = mutableListOf<TextView>()
 
-    /** null = 全部分组 */
-    private var selectedGroup: String? = null
+    /** 「分组/台名」→ 全局序号，用作列表里显示的频道号 */
+    private var numbers: Map<String, Int> = emptyMap()
+
+    private var favorites: Set<String> = emptySet()
+    private var entries: List<LiveEntry> = emptyList()
+
+    private var selectedKey: String = LiveEntry.KEY_ALL
+    private var playingKey: String? = null
 
     private var loading = false
+
+    /** 频道是否已经成功拉到过一次；没拉到时收藏变化不需要重画 */
+    private var loaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityLiveBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.grid.layoutManager = GridLayoutManager(this, SPAN)
-        binding.grid.adapter = adapter
-        binding.grid.itemAnimator = null
-        binding.grid.addItemDecoration(
-            GridSpacingItemDecoration(resources.getDimensionPixelSize(R.dimen.card_spacing), SPAN)
-        )
+        binding.rail.layoutManager = LinearLayoutManager(this)
+        binding.rail.adapter = railAdapter
+        binding.rail.itemAnimator = null
 
+        binding.list.layoutManager = LinearLayoutManager(this)
+        binding.list.adapter = listAdapter
+        binding.list.itemAnimator = null
+
+        observeFavorites()
         load(force = false)
     }
 
     /**
-     * 拉订阅并渲染。
+     * 收藏是个 Flow：长按收藏后 DataStore 立刻回推，这里跟着刷新心形。
+     * 不回调的话，取消收藏后还得手动重进页面才看得到变化。
+     */
+    private fun observeFavorites() {
+        lifecycleScope.launch {
+            ServiceLocator.settings.liveFavoritesFlow.collect { set ->
+                val changed = set != favorites
+                favorites = set
+                if (changed && loaded) render()
+            }
+        }
+    }
+
+    /**
+     * 拉频道列表。
      *
-     * [force] 为 true 时绕过 5 分钟缓存 —— 家长刚在网页端加了台、在电视上按 MENU 就能刷出来，
-     * 不用等缓存过期，也不用重启应用。
+     * [force] 为 true 时绕过 5 分钟内存缓存 —— 家长刚改了配置、在电视上按 MENU
+     * 就能刷出来，不用等缓存过期，也不用重启应用。
      */
     private fun load(force: Boolean) {
         if (loading) return
         loading = true
+        binding.title.setText(R.string.live_title)
         binding.status.setText(R.string.live_loading)
         binding.empty.isVisible = false
 
@@ -85,120 +113,134 @@ class LiveActivity : AppCompatActivity() {
             val channels = ServiceLocator.live.channels(force)
             loading = false
             allChannels = channels
+            numbers = channels.mapIndexed { index, channel -> channel.key to index + 1 }.toMap()
 
             val error = ServiceLocator.live.lastError
             when {
-                channels.isEmpty() && error != null -> showEmpty(
-                    getString(R.string.live_failed, error)
-                )
+                channels.isEmpty() && error != null -> showEmpty(getString(R.string.live_failed, error))
 
                 channels.isEmpty() -> showEmpty(getString(R.string.live_empty))
 
                 else -> {
+                    loaded = true
                     binding.empty.isVisible = false
-                    rebuildChips()
-                    render()
+                    rebuildEntries()
+                    select(selectedKey)
+                    // 首次进来 / 焦点本来就不在列表上时，把焦点交给左栏；
+                    // 按 MENU 刷新时如果人正停在某一台上，不抢焦点
+                    if (!binding.rail.hasFocus() && !binding.list.hasFocus()) {
+                        binding.rail.post { focusRail() }
+                    }
                 }
             }
         }
     }
 
-    /** 分组胶囊：只列当前可见频道里真实存在的分组，避免勾了却点开是空的 */
-    private fun rebuildChips() {
-        // 重建前记住焦点在哪一颗胶囊上，重排后还给它
-        val focusedLabel = chips.firstOrNull { it.hasFocus() }?.text?.toString()
-        binding.groupBar.removeAllViews()
-        chips.clear()
-
-        val groups = allChannels.map { it.group }.filter { it.isNotBlank() }.distinct()
-        // 选中的分组如果在新数据里消失了（家长改了白名单），回落到「全部」
-        if (selectedGroup != null && selectedGroup !in groups) selectedGroup = null
-
-        val entries = mutableListOf<String?>(null)
-        entries.addAll(groups)
-
-        entries.forEach { group ->
-            val chip = buildChip(group)
-            binding.groupBar.addView(chip)
-            chips.add(chip)
+    /**
+     * 重建分组栏。
+     *
+     * 「全部」「我的收藏」是虚拟分组，固定排在最前，后面才是源里真实出现的分组 ——
+     * 顺序按订阅里的出现顺序，不打乱（家长改分组时心里的顺序就是源里的顺序）。
+     */
+    private fun rebuildEntries() {
+        val groups = allChannels.map { it.group }.distinct()
+        val list = ArrayList<LiveEntry>(groups.size + 2)
+        list += LiveEntry(LiveEntry.KEY_ALL, getString(R.string.live_group_all))
+        list += LiveEntry(LiveEntry.KEY_FAVORITE, getString(R.string.live_favorite))
+        groups.forEach { group ->
+            list += LiveEntry(
+                key = LiveEntry.ofGroup(group),
+                label = group.ifBlank { getString(R.string.live_group_none) },
+                group = group
+            )
         }
+        entries = list
+        railAdapter.submitList(list) { railAdapter.setSelected(selectedKey) }
+    }
 
-        val target = chips.firstOrNull { it.text.toString() == focusedLabel }
-            ?: chips.firstOrNull { it.isSelected }
-        target?.requestFocus()
+    /** 切换分组。分组的 key 在新数据里不存在时回落到「全部」 */
+    private fun select(key: String) {
+        val entry = entries.firstOrNull { it.key == key } ?: entries.firstOrNull() ?: return
+        selectedKey = entry.key
+        railAdapter.setSelected(entry.key)
+        binding.title.text = entry.label
+        render()
+    }
+
+    /** 左栏焦点变化：焦点即选择，不再要求按一次确认 */
+    private fun pick(entry: LiveEntry) {
+        if (entry.key == selectedKey) return
+        selectedKey = entry.key
+        railAdapter.setSelected(entry.key)
+        binding.title.text = entry.label
+        render()
     }
 
     private fun render() {
-        val list = selectedGroup?.let { group -> allChannels.filter { it.group == group } }
-            ?: allChannels
-        adapter.submitList(list) {
-            binding.status.text = getString(R.string.live_count, list.size)
-            // 列表刷新后把焦点放回第一张卡，遥控器不会「掉焦点」
-            binding.grid.post {
-                if (!binding.grid.hasFocus() && !anyChipFocused()) {
-                    binding.grid.layoutManager?.findViewByPosition(0)?.requestFocus()
-                }
+        val entry = entries.firstOrNull { it.key == selectedKey } ?: return
+        val base = when (entry.key) {
+            LiveEntry.KEY_ALL -> allChannels
+            LiveEntry.KEY_FAVORITE -> allChannels.filter { it.key in favorites }
+            else -> allChannels.filter { it.group == entry.group }
+        }
+
+        val rows = base.map { channel ->
+            LiveRow(channel, numbers[channel.key] ?: 0, channel.key in favorites)
+        }
+        listAdapter.playingKey = playingKey
+        listAdapter.submitList(rows) {
+            if (rows.isEmpty()) {
+                binding.status.text = ""
+                binding.empty.text = getString(
+                    if (entry.key == LiveEntry.KEY_FAVORITE) R.string.live_favorite_empty
+                    else R.string.live_empty
+                )
+                binding.empty.isVisible = true
+            } else {
+                binding.status.text = getString(R.string.live_count, rows.size)
+                binding.empty.isVisible = false
             }
         }
     }
 
-    private fun anyChipFocused(): Boolean = chips.any { it.hasFocus() }
+    // ---------- 焦点导航 ----------
 
-    private fun buildChip(group: String?): TextView {
-        val label = group ?: getString(R.string.live_group_all)
-        val chip = TextView(this).apply {
-            text = label
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            background = ContextCompat.getDrawable(this@LiveActivity, R.drawable.bg_chip)
-            isFocusable = true
-            isClickable = true
-            isSelected = group == selectedGroup
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(12) }
-        }
-        paintChip(chip)
-        chip.setOnClickListener { selectGroup(group) }
-        chip.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-            view.animate().scaleX(if (hasFocus) 1.06f else 1f)
-                .scaleY(if (hasFocus) 1.06f else 1f).setDuration(110).start()
-            paintChip(view as TextView)
-        }
-        return chip
+    /**
+     * 焦点交给左栏当前分组。
+     *
+     * 先 [LinearLayoutManager.scrollToPositionWithOffset] 再找 View：
+     * 分组可能有二十来个，当前分组滚出屏幕时 findViewByPosition 会返回 null，
+     * 不先滚一下就没法把焦点放上去。
+     */
+    private fun focusRail() {
+        val manager = binding.rail.layoutManager as? LinearLayoutManager ?: return
+        val position = railAdapter.currentList.indexOfFirst { it.key == selectedKey }
+            .takeIf { it >= 0 } ?: 0
+        manager.scrollToPositionWithOffset(position, 0)
+        binding.rail.post { manager.findViewByPosition(position)?.requestFocus() }
     }
 
-    private fun paintChip(chip: TextView) {
-        val focused = chip.hasFocus()
-        chip.setTextColor(
-            ContextCompat.getColor(
-                this,
-                when {
-                    focused -> R.color.text_primary
-                    chip.isSelected -> R.color.accent
-                    else -> R.color.text_secondary
-                }
-            )
-        )
-        chip.alpha = if (focused || chip.isSelected) 1f else 0.82f
+    /** 焦点交给频道列表的第一行（列表空时焦点留在原处，不往 RecyclerView 外壳上塞） */
+    private fun focusList() {
+        val manager = binding.list.layoutManager as? LinearLayoutManager ?: return
+        val position = manager.findFirstVisibleItemPosition()
+            .takeIf { it != RecyclerView.NO_POSITION } ?: 0
+        manager.scrollToPositionWithOffset(position, 0)
+        binding.list.post { manager.findViewByPosition(position)?.requestFocus() }
     }
 
-    private fun selectGroup(group: String?) {
-        selectedGroup = group
-        chips.forEach { chip ->
-            chip.isSelected = chip.text.toString() ==
-                (group ?: getString(R.string.live_group_all))
-            paintChip(chip)
+    private fun toggleFavorite(channel: LiveChannel) {
+        lifecycleScope.launch {
+            val added = ServiceLocator.settings.toggleLiveFavorite(channel.key)
+            Log.i(TAG, "收藏切换：${channel.name} → ${if (added) "已收藏" else "已取消"}")
         }
-        render()
-        // 选完把焦点交给内容区，否则遥控器还停在胶囊上，得再按一下才能进列表
-        binding.grid.post { binding.grid.layoutManager?.findViewByPosition(0)?.requestFocus() }
     }
 
     /** 起播。直播不带 mediaId，播放页会走 [PlayerActivity] 的直播分支 */
     private fun play(channel: LiveChannel) {
+        playingKey = channel.key
+        listAdapter.playingKey = playingKey
+
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_LIVE_URL, channel.url)
             .putExtra(PlayerActivity.EXTRA_LIVE_TITLE, channel.name)
@@ -214,27 +256,47 @@ class LiveActivity : AppCompatActivity() {
     }
 
     private fun showEmpty(message: String) {
-        adapter.submitList(emptyList())
-        binding.groupBar.removeAllViews()
-        chips.clear()
+        loaded = false
+        entries = emptyList()
+        listAdapter.submitList(emptyList())
+        railAdapter.submitList(emptyList())
+        binding.title.setText(R.string.live_title)
+        binding.status.text = ""
         binding.empty.text = message
         binding.empty.isVisible = true
-        binding.status.text = ""
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // MENU 刷新订阅：家长改完白名单最顺手的动作
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
-            load(force = true)
-            return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                // MENU 刷新：家长改完配置最顺手的动作
+                KeyEvent.KEYCODE_MENU -> {
+                    load(force = true)
+                    return true
+                }
+
+                // 左栏 → 频道列表。RecyclerView 自己不知道该往哪走，这里替它决定
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (binding.rail.hasFocus() && !binding.list.hasFocus()) {
+                        focusList()
+                        return true
+                    }
+                }
+
+                // 频道列表 → 左栏。列表行左边没有可聚焦的东西，
+                // 不拦的话按键会一路甩给系统（有些固件上会直接推出应用）
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (binding.list.hasFocus()) {
+                        focusRail()
+                        return true
+                    }
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
     private companion object {
-        /** 台标卡比海报小一圈，6 列刚好铺满 1920 宽 */
-        const val SPAN = 6
+        const val TAG = "KidsTV"
     }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分组项文字：当前分组高亮成琥珀，焦点项纯白，其余压暗 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/text_primary" android:state_focused="true" />
+    <item android:color="@color/accent" android:state_selected="true" />
+    <item android:color="@color/text_secondary" />
+</selector>

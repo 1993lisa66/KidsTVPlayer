@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    直播频道墙：左侧固定分组栏 + 右侧单列频道列表。
+
+    换成这个形态的原因是台数上去了：474 个台用海报墙摊开，一屏只能看到 18 个，
+    翻一页要按十几下方向键；单列列表一屏 9 个、但可以直接上下连滚，
+    配上左侧常驻的分组栏，从「体育」跳到「少儿」是一下方向键的事。
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -6,89 +13,108 @@
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/grid"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:paddingStart="40dp"
-        android:paddingTop="150dp"
-        android:paddingEnd="40dp"
-        android:paddingBottom="60dp" />
-
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:orientation="vertical">
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
 
-        <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/header_solid"
-            android:paddingStart="40dp"
-            android:paddingTop="16dp"
-            android:paddingEnd="40dp"
-            android:paddingBottom="10dp">
+        <!-- 左：分组栏。宽度固定，底色右缘渐隐，和列表之间不留分界线 -->
+        <LinearLayout
+            android:layout_width="232dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_live_rail"
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
-                android:text="@string/live_title"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+            <!-- 和右侧标题行等高，让两边的第一项对齐 -->
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="58dp" />
 
-            <!-- 右侧状态：频道数 / 正在加载 / 拉取失败 -->
-            <TextView
-                android:id="@+id/status"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
-                android:textColor="@color/text_dim"
-                android:textSize="13sp" />
-        </RelativeLayout>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rail"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingStart="10dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="20dp"
+                android:scrollbars="none" />
+        </LinearLayout>
 
-        <HorizontalScrollView
-            android:id="@+id/group_scroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/header_solid"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:paddingStart="40dp"
-            android:paddingEnd="40dp"
-            android:paddingBottom="10dp"
-            android:scrollbars="none">
+        <!-- 右：频道列表 -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
             <LinearLayout
-                android:id="@+id/group_bar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
+                android:layout_width="match_parent"
+                android:layout_height="58dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="24dp">
 
-        <!-- 栏底收边：频道卡滚到顶栏下方时柔和淡出 -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:background="@drawable/bg_fade_down" />
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/status"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_dim"
+                    android:textSize="13sp" />
+
+                <!-- 长按收藏这件事没有可发现的入口，只能写在明面上 -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/live_hint"
+                    android:textColor="@color/text_dim"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="16dp"
+                    android:scrollbars="none" />
+
+                <TextView
+                    android:id="@+id/empty"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:lineSpacingExtra="6dp"
+                    android:maxWidth="760dp"
+                    android:textColor="@color/text_dim"
+                    android:textSize="16sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/empty"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:lineSpacingExtra="6dp"
-        android:maxWidth="900dp"
-        android:textColor="@color/text_dim"
-        android:textSize="16sp"
-        android:visibility="gone" />
 </FrameLayout>

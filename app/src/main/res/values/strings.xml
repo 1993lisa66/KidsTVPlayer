@@ -22,6 +22,10 @@
     <string name="live_loading">正在读取订阅…</string>
     <string name="live_count">%1$d 个频道</string>
     <string name="live_group_all">全部</string>
+    <string name="live_favorite">我的收藏</string>
+    <string name="live_group_none">未分组</string>
+    <string name="live_hint">长按 OK 收藏</string>
+    <string name="live_favorite_empty">还没有收藏的频道。\n\n在任意频道上长按 OK 就能加进来。</string>
     <string name="live_not_configured">还没有配置直播源。\n\n请在手机或电脑浏览器打开 %1$s 的「直播」卡片，填 M3U 订阅地址，或直接把 m3u 文件导入进来，然后勾选启用。</string>
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>

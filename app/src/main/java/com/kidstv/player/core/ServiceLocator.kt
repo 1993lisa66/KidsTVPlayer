@@ -5,6 +5,7 @@ import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.live.LiveFileStore
 import com.kidstv.player.data.live.LiveRepository
+import com.kidstv.player.data.live.LogoCache
 import com.kidstv.player.data.source.RemoteScanner
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceFactory
@@ -55,6 +56,12 @@ object ServiceLocator {
 
     /** 直播订阅：拉 m3u（或读导入的文件）、解析、合并镜像。配置改了要 [LiveRepository.invalidate] */
     val live: LiveRepository by lazy { LiveRepository(settings, liveStore) }
+
+    /**
+     * 台标本地缓存。台标都是外链，同一张图不该每次进频道墙都重新下一次；
+     * 落盘之后换分组、重启应用都是本地读。
+     */
+    val logos: LogoCache by lazy { LogoCache(appContext) }
 
     /**
      * 当前配置对应的网盘客户端。配置没变就复用同一个实例：

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 频道号：和台名同一行，焦点时一起转深色，否则灰一档做次要信息 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#99000000" android:state_focused="true" />
+    <item android:color="@color/text_dim" />
+</selector>

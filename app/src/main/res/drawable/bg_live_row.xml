@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    右侧频道行。
+    焦点行 = 琥珀实心（文字同时转深色，见 color/live_row_text）；
+    当前正在播的那一行 = 琥珀半透明，焦点移走后仍能看到上次播的是哪个台；
+    其余 = 一层薄薄的暗面，让整列行在背景上连成一条。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/accent" />
+            <corners android:radius="5dp" />
+        </shape>
+    </item>
+
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#2EFF9A4D" />
+            <corners android:radius="5dp" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#5C000000" />
+            <corners android:radius="5dp" />
+        </shape>
+    </item>
+</selector>

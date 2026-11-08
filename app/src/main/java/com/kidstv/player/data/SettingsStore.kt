@@ -118,6 +118,30 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 收藏的频道。
+     *
+     * 存的是 [LiveChannel.key]（「分组/台名」），不是播放地址 ——
+     * 聚合源的镜像地址几天就换一批，存地址的话收藏过一次就再也对不上了。
+     */
+    val liveFavoritesFlow: Flow<Set<String>> = context.dataStore.data.map { p ->
+        p[LIVE_FAVORITES] ?: emptySet()
+    }
+
+    suspend fun liveFavorites(): Set<String> = liveFavoritesFlow.first()
+
+    /** 切换收藏，返回切换后是不是「已收藏」 */
+    suspend fun toggleLiveFavorite(key: String): Boolean {
+        if (key.isBlank()) return false
+        var added = false
+        context.dataStore.edit { p ->
+            val current = p[LIVE_FAVORITES] ?: emptySet()
+            added = key !in current
+            p[LIVE_FAVORITES] = if (added) current + key else current - key
+        }
+        return added
+    }
+
     private fun Preferences.toLive(): LiveConfig = LiveConfig(
         url = this[LIVE_URL] ?: "",
         // 老配置里没有这个 key，[LiveMode.of] 会回落到「订阅地址」
@@ -298,6 +322,9 @@ class SettingsStore(private val context: Context) {
 
         /** 直播源来路：url（订阅地址）/ file（网页端导入的 m3u）。缺省回落到 url */
         private val LIVE_MODE = stringPreferencesKey("live_mode")
+
+        /** 收藏的频道，元素是「分组/台名」 */
+        private val LIVE_FAVORITES = stringSetPreferencesKey("live_favorites")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
