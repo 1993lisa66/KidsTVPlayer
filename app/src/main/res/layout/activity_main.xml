@@ -90,17 +90,6 @@
                 android:background="@color/stroke_card" />
 
             <Button
-                android:id="@+id/btn_refresh"
-                style="@style/WidgetButtonFocus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:drawableStart="@drawable/ic_refresh"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:text="@string/main_refresh"
-                android:textAllCaps="false" />
-
-            <Button
                 android:id="@+id/btn_history"
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"
@@ -112,6 +101,7 @@
                 android:text="@string/main_history"
                 android:textAllCaps="false" />
 
+            <!-- 网盘 / 直播两个独立入口；合并的「网盘直播」入口收在家长设置页里 -->
             <Button
                 android:id="@+id/btn_alist"
                 style="@style/WidgetButtonFocus"

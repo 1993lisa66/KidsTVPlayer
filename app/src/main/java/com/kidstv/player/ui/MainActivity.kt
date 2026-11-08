@@ -95,41 +95,26 @@ class MainActivity : AppCompatActivity() {
             GridSpacingItemDecoration(resources.getDimensionPixelSize(R.dimen.card_spacing), GRID_SPAN)
         )
 
-        // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件
+        // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件。
+        // 顶部不再放「刷新」：扫描入口收进家长中心（那里还能顺带重刮封面）。
         binding.btnParent.setOnClickListener {
             startActivity(Intent(this, ParentSettingsActivity::class.java))
         }
-        binding.btnRefresh.setOnClickListener {
-            scannedOnce = false
-            ServiceLocator.scanner.scanAsync()
-        }
-        // 不等着整库同步，直接进网盘挑一集看
-        binding.btnAlist.setOnClickListener {
-            startActivity(Intent(this, RemoteBrowserActivity::class.java))
-        }
+        // 网盘 / 直播两个独立页面，都过家长 PIN（网盘里是未经过滤的整盘内容）。
+        // 合并的「网盘直播」入口收在家长设置页里。
+        binding.btnAlist.setOnClickListener { openWithPin(R.string.remote_pin_title) {
+            startActivity(Intent(this@MainActivity, RemoteBrowserActivity::class.java))
+        } }
         // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
-        // 直播频道墙：订阅里的台会全部展示，所以进门前先要家长 PIN
-        binding.btnLive.setOnClickListener {
-            lifecycleScope.launch {
-                val changed = ServiceLocator.settings.pinChanged()
-                val expected = ServiceLocator.settings.pin()
-                PinDialog(
-                    activity = this@MainActivity,
-                    title = getString(R.string.live_pin_title),
-                    expected = expected,
-                    isDefaultPin = !changed,
-                    onSuccess = {
-                        startActivity(Intent(this@MainActivity, LiveActivity::class.java))
-                    }
-                ).show()
-            }
-        }
-        binding.btnOpenAlist.setOnClickListener {
-            startActivity(Intent(this, RemoteBrowserActivity::class.java))
-        }
+        binding.btnLive.setOnClickListener { openWithPin(R.string.live_pin_title) {
+            startActivity(Intent(this@MainActivity, LiveActivity::class.java))
+        } }
+        binding.btnOpenAlist.setOnClickListener { openWithPin(R.string.remote_pin_title) {
+            startActivity(Intent(this@MainActivity, RemoteBrowserActivity::class.java))
+        } }
 
         ensurePermission()
         observeCollections()
@@ -170,6 +155,7 @@ class MainActivity : AppCompatActivity() {
      * 延迟 [AUTO_START_DELAY_MS] 再判：休息状态是 [checkLockOnLaunch] 协程里算出来的，
      * 早于它判断会把正该被遮罩挡住的孩子送进直播。
      */
+    /** 开机直接看直播：走合并页的直播 tab，家长配置的免 PIN 通道 */
     private fun maybeAutoStartLive(recreated: Boolean) {
         // 旋屏 / Activity 重建不重复跳，否则从直播页返回会被立刻弹回去
         if (recreated) return
@@ -179,10 +165,28 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val live = ServiceLocator.settings.live()
                 if (live.usable && live.autoStart) {
-                    startActivity(Intent(this@MainActivity, LiveActivity::class.java))
+                    startActivity(
+                        Intent(this@MainActivity, HubActivity::class.java)
+                            .putExtra(HubActivity.EXTRA_TAB, HubActivity.TAB_LIVE)
+                    )
                 }
             }
         }, AUTO_START_DELAY_MS)
+    }
+
+    /** 过家长 PIN 后执行动作：网盘 / 直播这类儿童不该无门槛进入的入口统一走这里 */
+    private fun openWithPin(titleRes: Int, onSuccess: () -> Unit) {
+        lifecycleScope.launch {
+            val changed = ServiceLocator.settings.pinChanged()
+            val expected = ServiceLocator.settings.pin()
+            PinDialog(
+                activity = this@MainActivity,
+                title = getString(titleRes),
+                expected = expected,
+                isDefaultPin = !changed,
+                onSuccess = { onSuccess() }
+            ).show()
+        }
     }
 
     private fun updateCategoryFade() {
@@ -257,29 +261,29 @@ class MainActivity : AppCompatActivity() {
                     if (focused != null) {
                         val position = binding.grid.getChildAdapterPosition(focused)
                         if (position != RecyclerView.NO_POSITION && position < GRID_SPAN) {
-                            // 先回到当前选中的分类，找不到就落到第一个
-                            val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
-                            (target ?: binding.btnRefresh).requestFocus()
+                            // 先回到当前选中的分类，找不到就落到最后一个分类
+                            val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
+                            target?.requestFocus()
                             return true
                         }
                     }
                     // 空状态里的主按钮按上：回到当前选中的分类
                     if (binding.btnOpenAlist.hasFocus()) {
-                        val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
-                        (target ?: binding.btnRefresh).requestFocus()
+                        val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
+                        target?.requestFocus()
                         return true
                     }
                     // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
-                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
+                    if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
+                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnLive.hasFocus()
                     ) {
                         return true
                     }
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
+                    if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
+                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnLive.hasFocus()
                     ) {
                         if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
                             // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空

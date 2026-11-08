@@ -35,6 +35,10 @@
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
     <string name="live_pin_title">直播 · 家长 PIN</string>
+    <string name="remote_pin_title">网盘 · 家长 PIN</string>
+    <string name="hub_pin_title">网盘直播 · 家长 PIN</string>
+    <string name="main_hub">网盘直播</string>
+    <string name="hub_hint">左右键切换 · 下键进入 · 返回退出</string>
     <string name="live_panel_hint">上下选台 · OK 切换 · 返回收起</string>
     <string name="live_osd_help">上下 换台 · OK 频道列表 · 返回键 回频道页 · MENU 帮助</string>
     <string name="live_osd_live">直播 · OK 换台</string>

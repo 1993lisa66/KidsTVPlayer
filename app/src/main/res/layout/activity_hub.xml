@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    网盘 + 直播 合并页：顶部两个 tab，内容区切换。
+    - 网盘 tab：原 activity_remote_browser 整页嵌入
+    - 直播 tab：原 activity_live 整页嵌入（全屏视频打底 + 左侧悬浮列表）
+    两个 tab 都在家长 PIN 门后（见 MainActivity）。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_ambient">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/tab_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/header_solid"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="40dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="40dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:id="@+id/tab_cloud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:paddingLeft="20dp"
+                android:paddingTop="10dp"
+                android:paddingRight="20dp"
+                android:paddingBottom="10dp"
+                android:text="@string/main_alist"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/tab_live"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_chip"
+                android:focusable="true"
+                android:clickable="true"
+                android:gravity="center"
+                android:paddingLeft="20dp"
+                android:paddingTop="10dp"
+                android:paddingRight="20dp"
+                android:paddingBottom="10dp"
+                android:text="@string/main_live"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/tab_hint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:text="@string/hub_hint"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/hub_pages"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <include
+                android:id="@+id/cloud_page"
+                layout="@layout/activity_remote_browser" />
+
+            <include
+                android:id="@+id/live_page"
+                layout="@layout/activity_live" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

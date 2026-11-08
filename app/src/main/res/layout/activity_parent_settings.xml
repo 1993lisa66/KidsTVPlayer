@@ -153,6 +153,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:text="@string/parent_reset_today" />
+
+            <!-- 网盘 + 直播合并入口：tab 切换，已在家长 PIN 门后，不再二次验证 -->
+            <Button
+                android:id="@+id/btn_hub"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:drawableStart="@drawable/ic_live"
+                android:text="@string/main_hub" />
         </LinearLayout>
 
         <LinearLayout

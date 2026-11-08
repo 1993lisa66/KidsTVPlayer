@@ -1,5 +1,6 @@
 package com.kidstv.player.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -81,7 +82,7 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.rowSession, binding.rowExtra,
             binding.rowCooldown, binding.rowDifficulty,
             binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
-            binding.btnImportKey, binding.btnReset
+            binding.btnImportKey, binding.btnReset, binding.btnHub
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
@@ -134,6 +135,13 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.btnImportKey.setOnClickListener { importKeyFromUsb() }
             binding.btnReset.setOnClickListener { resetToday() }
             binding.btnSyncAlist.setOnClickListener { syncAlist() }
+            // 网盘+直播合并入口：家长设置本身已在 PIN 门后，这里不再二次验证
+            binding.btnHub.setOnClickListener {
+                startActivity(
+                    Intent(this@ParentSettingsActivity, HubActivity::class.java)
+                        .putExtra(HubActivity.EXTRA_TAB, HubActivity.TAB_CLOUD)
+                )
+            }
 
             refreshUsage()
             renderAlistStatus()
