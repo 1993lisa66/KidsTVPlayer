@@ -65,8 +65,9 @@ class HistoryAdapter(
             val duration = media.durationMs
             val finished = media.finished
             binding.finished.visibility = if (finished) View.VISIBLE else View.GONE
+            // 卡片只有一行位置放数字：卡片封面上已经有「已看完」角标了，这里不再重复那句话
             binding.meta.text = when {
-                finished -> context.getString(R.string.history_watched_all)
+                finished -> context.getString(R.string.history_replay)
                 duration > 0 -> context.getString(
                     R.string.resume_time,
                     Formats.clock(media.positionMs),
@@ -95,11 +96,11 @@ class HistoryAdapter(
                 onDelete(item)
                 true
             }
+            // 与首页海报墙同一套聚焦反馈：放大 + 抬升
             binding.root.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-                v.animate().scaleX(if (hasFocus) 1.02f else 1f)
-                    .scaleY(if (hasFocus) 1.02f else 1f)
-                    .setDuration(120)
-                    .start()
+                val scale = if (hasFocus) 1.07f else 1f
+                v.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
+                v.elevation = if (hasFocus) 16f else 0f
             }
         }
 
@@ -113,7 +114,8 @@ class HistoryAdapter(
             Glide.with(view)
                 .load(File(path))
                 .centerCrop()
-                .override(352, 198)
+                .override(400, 224)
+                .dontAnimate()
                 .placeholder(R.drawable.bg_poster)
                 .error(R.drawable.bg_poster)
                 .into(view)

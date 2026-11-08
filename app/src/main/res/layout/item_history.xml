@@ -1,40 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 历史页的一行：封面 + 标题 + 剧集信息 + 进度 + 播放时间 -->
+<!--
+    历史页的一张卡：外框、圆角、封面尺寸、文字排版全部照抄首页 item_collection，
+    所以历史页看起来就是"同一面海报墙，只是换了筛选条件"。
+
+    与原单列横条相比的改动：封面 176x99 → 200x112（与海报墙同尺寸），
+    正文压到三行（标题 / 剧名·集号 / 进度+时间），一屏能看到 12 条而不是 6 条。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_card"
     android:clickable="true"
+    android:clipChildren="false"
+    android:clipToOutline="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:foreground="@drawable/bg_card_frame"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="14dp">
+    android:orientation="vertical">
 
     <FrameLayout
-        android:layout_width="176dp"
-        android:layout_height="99dp">
+        android:layout_width="200dp"
+        android:layout_height="112dp">
 
-        <ImageView
+        <com.kidstv.player.ui.widget.RoundedTopImageView
             android:id="@+id/poster"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@drawable/bg_poster"
-            android:clipToOutline="true"
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="3dp"
-            android:layout_gravity="bottom"
-            android:max="100"
-            android:progressDrawable="@drawable/bg_progress_resume" />
-
-        <!-- 看完的集数在封面上盖一个角标，一眼能分出「看完的」和「没看完的」 -->
+        <!-- 看完的集在封面上盖一个角标，一眼能分出「看完的」和「没看完的」 -->
         <TextView
             android:id="@+id/finished"
             android:layout_width="wrap_content"
@@ -52,15 +48,28 @@
             android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom"
+            android:max="100"
+            android:progressDrawable="@drawable/bg_progress_resume" />
     </FrameLayout>
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="200dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="18dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
 
+        <!-- 单行标题：历史里的标题是「集名」不是「合集名」，本来就短；
+             留两行会在只有一行时撑出一块空白，把副标题推得很远 -->
         <TextView
             android:id="@+id/title"
             android:layout_width="match_parent"
@@ -68,35 +77,44 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_dim"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/meta"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/text_dim"
             android:textSize="12sp" />
-    </LinearLayout>
 
-    <TextView
-        android:id="@+id/playedAt"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:textColor="@color/text_dim"
-        android:textSize="12sp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/meta"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/playedAt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:maxLines="1"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>
