@@ -3,12 +3,13 @@ package com.kidstv.player.web
 import android.content.Context
 import android.util.Log
 import com.kidstv.player.core.ServiceLocator
-import com.kidstv.player.data.AlistConfig
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.WatchConfig
-import com.kidstv.player.data.alist.AlistClient
-import com.kidstv.player.data.alist.RemoteScanState
+import com.kidstv.player.data.source.RemoteScanState
+import com.kidstv.player.data.source.SourceConfig
+import com.kidstv.player.data.source.SourceKind
+import com.kidstv.player.data.source.StorageSource
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
 import com.kidstv.player.scrape.CategoryClassifier
@@ -163,8 +164,11 @@ class LanServer(
             "/api/pin" -> respondJson(socket, 200, savePin(request.form))
             "/api/roots" -> respondJson(socket, 200, saveRoots(request.form))
             "/api/alist" -> respondJson(socket, 200, saveAlist(request.form))
+            "/api/source" -> respondJson(socket, 200, saveAlist(request.form))
             "/api/alist/test" -> respondJson(socket, 200, testAlist(request.form))
+            "/api/source/test" -> respondJson(socket, 200, testAlist(request.form))
             "/api/alist/browse" -> respondJson(socket, 200, browseAlist(request.query))
+            "/api/source/browse" -> respondJson(socket, 200, browseAlist(request.query))
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
             "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
             "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
@@ -241,6 +245,8 @@ class LanServer(
             .getOrDefault(emptyList())
             .forEach { mountArray.put(it.absolutePath) }
 
+        val sourceState = buildSourceState()
+
         JSONObject()
             .put("deviceName", android.os.Build.MODEL ?: "Android TV")
             .put("ip", localIp())
@@ -277,19 +283,21 @@ class LanServer(
                 JSONArray(CategoryClassifier.order(CategoryClassifier.ALL.toSet() + presentCategories))
             )
             .put("collections", collectionArray)
-            .put("alist", buildAlistState())
+            // 网盘节点：source 是新名字，alist 保留给老脚本（同一个对象，内容完全一致）
+            .put("source", sourceState)
+            .put("alist", sourceState)
     }
 
     /**
-     * Alist 节点。密码只回 hasPassword，不回显明文 ——
+     * 网盘节点。密码只回 hasPassword，不回显明文 ——
      * 网页端任何设备都能连，明文等于把网盘密码挂在墙上。
      *
-     * sync 是网盘同步的实时状态：手机上看一眼就知道同步跑到哪了，
-     * 不用跑到电视跟前看家长设置页。
+     * kind 是协议类型（alist / webdav）。sync 是同步的实时状态：
+     * 手机上看一眼就知道跑到哪了，不用跑到电视跟前看家长设置页。
      */
-    private suspend fun buildAlistState(): JSONObject {
-        val alist = settings.alist()
-        val sync = ServiceLocator.alistScanner.state.value
+    private suspend fun buildSourceState(): JSONObject {
+        val source = settings.source()
+        val sync = ServiceLocator.remoteScanner.state.value
         val syncJson = JSONObject()
             .put(
                 "state",
@@ -307,12 +315,13 @@ class LanServer(
             .put("error", (sync as? RemoteScanState.Failed)?.message.orEmpty())
 
         return JSONObject()
-            .put("baseUrl", alist.baseUrl)
-            .put("username", alist.username)
-            .put("hasPassword", alist.password.isNotBlank())
-            .put("rootPath", alist.rootPath)
-            .put("enabled", alist.enabled)
-            .put("usable", alist.usable)
+            .put("kind", source.kind.key)
+            .put("baseUrl", source.baseUrl)
+            .put("username", source.username)
+            .put("hasPassword", source.password.isNotBlank())
+            .put("rootPath", source.rootPath)
+            .put("enabled", source.enabled)
+            .put("usable", source.usable)
             .put("sync", syncJson)
     }
 
@@ -338,7 +347,7 @@ class LanServer(
     }
 
     /**
-     * 保存 Alist 配置。
+     * 保存网盘配置。
      *
      * 密码留空 = 不修改。网页端 4 秒轮询一次，如果每次提交都带密码，
      * 只改根目录时很容易把已存的密码覆盖成空串。
@@ -347,26 +356,28 @@ class LanServer(
         if (form.isEmpty()) {
             return@runBlocking JSONObject().put("ok", false).put("error", "空请求")
         }
-        val old = settings.alist()
-        val config = AlistConfig(
+        val old = settings.source()
+        val config = SourceConfig(
+            kind = form["kind"]?.let { SourceKind.of(it) } ?: old.kind,
             baseUrl = form["baseUrl"]?.trim() ?: old.baseUrl,
             username = form["username"]?.trim() ?: old.username,
             password = form["password"]?.takeIf { it.isNotBlank() } ?: old.password,
             rootPath = form["rootPath"]?.trim()?.ifBlank { "/" } ?: old.rootPath,
             enabled = form.boolOr("enabled", old.enabled)
         )
-        settings.saveAlist(config)
+        settings.saveSource(config)
         Log.i(
             TAG,
-            "网页端更新 Alist：${config.baseUrl} root=${config.rootPath} enabled=${config.enabled}"
+            "网页端更新网盘：${config.kind.key} ${config.baseUrl} root=${config.rootPath} enabled=${config.enabled}"
         )
-        JSONObject().put("ok", true).put("alist", buildAlistState())
+        JSONObject().put("ok", true).put("source", buildSourceState())
     }
 
-    /** 测试连接：用表单里填的（可能还没保存）配置登录一次并列出根目录 */
+    /** 测试连接：用表单里填的（可能还没保存）配置连一次并列出根目录 */
     private fun testAlist(form: Map<String, String>): JSONObject = runBlocking {
-        val old = settings.alist()
-        val config = AlistConfig(
+        val old = settings.source()
+        val config = SourceConfig(
+            kind = form["kind"]?.let { SourceKind.of(it) } ?: old.kind,
             baseUrl = form["baseUrl"]?.trim()?.ifBlank { old.baseUrl } ?: old.baseUrl,
             username = form["username"]?.trim()?.ifBlank { old.username } ?: old.username,
             password = form["password"]?.takeIf { it.isNotBlank() } ?: old.password,
@@ -374,11 +385,12 @@ class LanServer(
             enabled = true
         )
         if (config.baseUrl.isBlank()) {
-            return@runBlocking JSONObject().put("ok", false).put("error", "还没填 Alist 地址")
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没填网盘地址")
         }
-        runCatching { ServiceLocator.alistClient(config).verify() }.fold(
+        runCatching { ServiceLocator.source(config).verify() }.fold(
             { count ->
-                JSONObject().put("ok", true).put("message", "连接成功，根目录 $count 项")
+                JSONObject().put("ok", true)
+                    .put("message", "${config.kind.label} 连接成功，根目录 $count 项")
             },
             { error ->
                 JSONObject().put("ok", false).put("error", error.message ?: "连接失败")
@@ -388,14 +400,14 @@ class LanServer(
 
     /** 目录浏览器：家长在网页端可以先看清结构，再决定把根路径填到哪一层 */
     private fun browseAlist(query: Map<String, String>): JSONObject = runBlocking {
-        val saved = settings.alist()
+        val saved = settings.source()
         if (!saved.usable) {
-            return@runBlocking JSONObject().put("ok", false).put("error", "还没启用 Alist")
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没启用网盘")
         }
         // 空字符串表示「回到配置里的根路径」，方便网页端返回上一层
         val path = query["path"]?.takeIf { it.isNotBlank() } ?: saved.normalizedRoot
 
-        runCatching { ServiceLocator.alistClient().list(path) }.fold(
+        runCatching { ServiceLocator.source().list(path) }.fold(
             { entries ->
                 val array = JSONArray()
                 entries.filter { !it.name.startsWith(".") }.forEach { entry ->
@@ -407,7 +419,7 @@ class LanServer(
                             .put("size", entry.size)
                             .put(
                                 "video",
-                                !entry.isDir && AlistClient.isUsableVideo(entry.name, entry.size)
+                                !entry.isDir && StorageSource.isUsableVideo(entry.name, entry.size)
                             )
                     )
                 }
@@ -452,8 +464,9 @@ class LanServer(
                 JSONObject().put("ok", true).put("message", "已开始扫描")
             }
 
-            "alistSync" -> {
-                ServiceLocator.alistScanner.scanAsync()
+            // alistSync 是老名字，网页端和可能存在的脚本都还在用，保留
+            "alistSync", "sourceSync" -> {
+                ServiceLocator.remoteScanner.scanAsync()
                 JSONObject().put("ok", true).put("message", "已开始同步网盘")
             }
 

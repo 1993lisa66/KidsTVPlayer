@@ -57,6 +57,22 @@ class VlcEngine(
      *
      * 字幕整体关闭：不挂字幕 surface、不加载外挂、并把内嵌字幕轨置为不可用。
      * 之前接过字幕，实机效果（字号/描边/位置）不可接受，已整体移除。
+     *
+     * @param auth WebDAV 这类需要鉴权的地址：libVLC 不走 OkHttp，拿不到
+     *             `Authorization` 头，只能用 `:http-user` / `:http-pwd` 两个 media option。
+     */
+    /**
+     * 起播。
+     *
+     * 字幕整体关闭：不挂字幕 surface、不加载外挂、并把内嵌字幕轨置为不可用。
+     * 之前接过字幕，实机效果（字号/描边/位置）不可接受，已整体移除。
+     *
+     * WebDAV 的鉴权**不在这个类里做**，而是由调用方把账号密码拼进 URL
+     * （见 StorageSource.playerUrl）。libVLC 3.0.21 上试过两条路都不通：
+     *   - `media.addOption(":http-user=…")`：不报错，但请求根本不带 Authorization；
+     *   - `LibVLC(…, arrayListOf("--http-user=…"))`：直接 can't create LibVLC instance，
+     *     这台机器的构建没注册这个配置项。
+     * URL userinfo 是 VLC 自己解析的，不依赖配置项。
      */
     fun play(uri: Uri, startPositionMs: Long, speed: Float) {
         release()
@@ -165,6 +181,13 @@ class VlcEngine(
         pendingSeekMs = 0L
     }
 
+    /**
+     * libVLC 全局参数。
+     *
+     * 只放这台机器上验证过能被接受的项：多传一个未注册的配置项，libvlc 会直接
+     * 返回 null（表现为「can't create LibVLC instance」），所以别在这里加
+     * `--http-user` 之类没确认过的参数。
+     */
     private fun buildOptions(): ArrayList<String> = arrayListOf(
         // 软解时宁可掉帧也别跳时间轴，动画片跳帧会看起来一卡一卡的
         "--no-drop-late-frames",

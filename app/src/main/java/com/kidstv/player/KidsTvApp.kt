@@ -43,12 +43,12 @@ class KidsTvApp : Application() {
         // 失败一律静默：网盘挂了不能影响本地库正常用。
         ServiceLocator.appScope.launch(Dispatchers.IO) {
             runCatching {
-                val alist = ServiceLocator.settings.alist()
-                if (!alist.usable) return@runCatching
-                val last = ServiceLocator.settings.alistLastSync()
-                if (System.currentTimeMillis() - last < ALIST_SYNC_INTERVAL_MS) return@runCatching
-                Log.i("KidsTV", "冷启动触发的网盘同步")
-                val result = ServiceLocator.alistScanner.scan() ?: return@runCatching
+                val source = ServiceLocator.settings.source()
+                if (!source.usable) return@runCatching
+                val last = ServiceLocator.settings.remoteLastSync()
+                if (System.currentTimeMillis() - last < REMOTE_SYNC_INTERVAL_MS) return@runCatching
+                Log.i("KidsTV", "冷启动触发的网盘同步（${source.kind.label}）")
+                val result = ServiceLocator.remoteScanner.scan() ?: return@runCatching
                 // 新进来的条目没有封面，顺手排一次刮削（没配 TMDB 时只会打标记，很快）
                 if (result.added > 0) {
                     runCatching { ServiceLocator.scraper.scrapePending() }
@@ -111,6 +111,6 @@ class KidsTvApp : Application() {
         const val CHANNEL_TIMER = "watch_timer"
 
         /** 冷启动自动同步网盘的最小间隔：半小时 */
-        private const val ALIST_SYNC_INTERVAL_MS = 30 * 60 * 1000L
+        private const val REMOTE_SYNC_INTERVAL_MS = 30 * 60 * 1000L
     }
 }

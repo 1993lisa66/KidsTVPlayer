@@ -1,7 +1,7 @@
 package com.kidstv.player.data
 
 import android.util.Log
-import com.kidstv.player.data.alist.AlistPath
+import com.kidstv.player.data.source.RemotePath
 import com.kidstv.player.data.db.CollectionDao
 import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.CollectionWithCount
@@ -144,12 +144,12 @@ class MediaRepository(
          * 只有旧路径确实已经不存在时才认，避免两部同名剧互相抢记录。
          */
         if (seriesTitle != null && season != null) {
-            val remote = AlistPath.isRemote(dirPath)
+            val remote = RemotePath.isRemote(dirPath)
             val relocated = collectionDao.bySeriesSeason(seriesTitle, season)
                 ?.takeIf { candidate ->
                     // 只在同一个来源内部认回：U 盘上的「汪汪队 第1季」和网盘里的
                     // 「汪汪队 第1季」是两套文件，互相抢记录会把对方的封面和进度串掉
-                    AlistPath.isRemote(candidate.dirPath) == remote &&
+                    RemotePath.isRemote(candidate.dirPath) == remote &&
                         (candidate.dirPath.isNullOrBlank() || !File(candidate.dirPath).exists())
                 }
             if (relocated != null) {

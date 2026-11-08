@@ -65,7 +65,7 @@
             android:screenOrientation="landscape" />
 
         <activity
-            android:name=".ui.AlistBrowserActivity"
+            android:name=".ui.RemoteBrowserActivity"
             android:exported="false"
             android:screenOrientation="landscape" />
 

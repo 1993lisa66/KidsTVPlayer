@@ -9,7 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.WatchConfig
-import com.kidstv.player.data.alist.RemoteScanState
+import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.databinding.ActivityParentSettingsBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
@@ -265,14 +265,14 @@ class ParentSettingsActivity : AppCompatActivity() {
             }
         }
         lifecycleScope.launch {
-            ServiceLocator.alistScanner.state.collect { state ->
+            ServiceLocator.remoteScanner.state.collect { state ->
                 when (state) {
                     is RemoteScanState.Scanning ->
                         binding.statusText.text =
-                            getString(R.string.parent_alist_syncing_count, state.dirs, state.files)
+                            getString(R.string.parent_remote_syncing_count, state.dirs, state.files)
                     is RemoteScanState.Done -> {
                         binding.statusText.text = buildString {
-                            append(getString(R.string.parent_alist_sync_done, state.found))
+                            append(getString(R.string.parent_remote_sync_done, state.found))
                             if (state.added > 0) append("，新增 ${state.added} 个")
                             if (state.covers > 0) append("，封面 ${state.covers} 张")
                         }
@@ -280,7 +280,7 @@ class ParentSettingsActivity : AppCompatActivity() {
                         renderAlistStatus()
                     }
                     is RemoteScanState.Failed ->
-                        binding.statusText.text = getString(R.string.parent_alist_sync_failed, state.message)
+                        binding.statusText.text = getString(R.string.parent_remote_sync_failed, state.message)
                     RemoteScanState.Idle -> Unit
                 }
             }
@@ -316,27 +316,28 @@ class ParentSettingsActivity : AppCompatActivity() {
      */
     private fun renderAlistStatus() {
         lifecycleScope.launch {
-            val alist = ServiceLocator.settings.alist()
+            val source = ServiceLocator.settings.source()
             val synced = ServiceLocator.repository.countRemote()
+            val kind = source.kind.label
             binding.alistStatus.text = when {
-                alist.baseUrl.isBlank() -> getString(R.string.parent_alist_idle)
-                !alist.enabled -> getString(R.string.parent_alist_off)
-                synced > 0 -> getString(R.string.parent_alist_synced, alist.baseUrl, synced)
-                else -> getString(R.string.parent_alist_not_synced, alist.baseUrl)
+                source.baseUrl.isBlank() -> getString(R.string.parent_remote_idle)
+                !source.enabled -> getString(R.string.parent_remote_off)
+                synced > 0 -> getString(R.string.parent_remote_synced, kind, source.baseUrl, synced)
+                else -> getString(R.string.parent_remote_not_synced, kind, source.baseUrl)
             }
         }
     }
 
-    /** 手动触发网盘同步：递归扫一遍 Alist 配置的根目录，把视频并进媒体库 */
+    /** 手动触发网盘同步：递归扫一遍配置的根目录，把视频并进媒体库 */
     private fun syncAlist() {
         lifecycleScope.launch {
-            val alist = ServiceLocator.settings.alist()
-            if (!alist.usable) {
-                binding.statusText.text = getString(R.string.parent_alist_sync_need_config)
+            val source = ServiceLocator.settings.source()
+            if (!source.usable) {
+                binding.statusText.text = getString(R.string.parent_remote_sync_need_config)
                 return@launch
             }
-            ServiceLocator.alistScanner.scanAsync()
-            binding.statusText.text = getString(R.string.parent_alist_syncing)
+            ServiceLocator.remoteScanner.scanAsync()
+            binding.statusText.text = getString(R.string.parent_remote_syncing)
         }
     }
 

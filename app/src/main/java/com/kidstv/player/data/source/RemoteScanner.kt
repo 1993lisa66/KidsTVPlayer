@@ -1,4 +1,4 @@
-package com.kidstv.player.data.alist
+package com.kidstv.player.data.source
 
 import android.content.Context
 import android.util.Log
@@ -31,26 +31,29 @@ sealed class RemoteScanState {
 }
 
 /**
- * 把 Alist 里的目录扫进媒体库。
+ * 把网盘里的目录扫进媒体库。
  *
  * 定位和 [UsbScanner] 完全对称：同样走「目录即分类 → 文件名解析 → 合集归组 → 入库」，
- * 区别只在于枚举文件的方式从 `File.listFiles()` 换成了 Alist 的 HTTP 接口。
+ * 区别只在于枚举文件的方式从 `File.listFiles()` 换成了 [StorageSource]。
  * 网盘内容进来之后，海报墙、分类、刮削、进度、历史全部自动复用现成那套。
+ *
+ * 对协议完全无感知：Alist 还是 WebDAV 由 [sourceProvider] 决定，
+ * 这里只认接口上的 `list / imageUrl / authHeaders`。
  *
  * 刻意**不做**的事：
  *   - 不探测编码/时长（远端得先整段下载才能开 MediaExtractor，1.5GB 机型上不可能），
  *     时长由播放时的 ExoPlayer / VLC 回写，列表先显示 `--:--`；
- *   - 不并行拉目录。串行慢一点，但 Alist 和电视内存都扛不住几十个并发请求。
+ *   - 不并行拉目录。串行慢一点，但服务端和电视内存都扛不住几十个并发请求。
  *
- * 扫描根取 [com.kidstv.player.data.AlistConfig.rootPath]。它同时是「网盘」浏览入口的起点，
+ * 扫描根取 [SourceConfig.rootPath]。它同时是「网盘」浏览入口的起点，
  * 家长把它指到内容根（例如 `/夸克/儿童`），分类才会是「动画 / 科普」而不是「夸克」。
  */
-class AlistScanner(
+class RemoteScanner(
     private val context: Context,
     private val repository: MediaRepository,
     private val settings: SettingsStore,
-    /** 每次同步现取客户端，配置改了（换地址/换账号）不用重启应用 */
-    private val clientProvider: suspend () -> AlistClient
+    /** 每次同步现取客户端，配置改了（换协议/换地址/换账号）不用重启应用 */
+    private val sourceProvider: suspend () -> StorageSource
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -81,17 +84,17 @@ class AlistScanner(
 
     private suspend fun doScan(): RemoteScanState.Done? {
         val startedAt = System.currentTimeMillis()
-        val config = settings.alist()
+        val config = settings.source()
         if (!config.usable) {
-            _state.value = RemoteScanState.Failed("还没有配置 Alist")
+            _state.value = RemoteScanState.Failed("还没有配置网盘")
             return null
         }
 
-        val client = clientProvider()
+        val source = sourceProvider()
         val root = config.normalizedRoot
 
         _state.value = RemoteScanState.Scanning(0, 0)
-        Log.i(TAG, "网盘同步开始，根目录 $root")
+        Log.i(TAG, "网盘同步开始，${source.kind.label} 根目录 $root")
 
         var dirs = 0
         var found = 0
@@ -123,7 +126,7 @@ class AlistScanner(
                 val (dirPath, depth) = queue.removeFirst()
 
                 val entries = try {
-                    client.list(dirPath)
+                    source.list(dirPath)
                 } catch (t: Throwable) {
                     // 单个目录读失败（权限、坏字符、接口抖动）不该让整轮同步报废
                     Log.w(TAG, "跳过目录「$dirPath」：${t.message}")
@@ -137,7 +140,9 @@ class AlistScanner(
                         .forEach { queue.addLast(it.path to depth + 1) }
                 }
 
-                val videos = entries.filter { !it.isDir && AlistClient.isUsableVideo(it.name, it.size) }
+                val videos = entries.filter {
+                    !it.isDir && StorageSource.isUsableVideo(it.name, it.size)
+                }
                 if (videos.isEmpty()) {
                     _state.value = RemoteScanState.Scanning(dirs, found)
                     continue
@@ -149,7 +154,7 @@ class AlistScanner(
 
                 val cached = collectionCache[dirPath]
                 val collectionId = cached ?: awaitCollection(
-                    client = client,
+                    source = source,
                     dirPath = dirPath,
                     category = category,
                     naming = naming,
@@ -160,7 +165,7 @@ class AlistScanner(
                 for (entry in videos) {
                     if (found >= MAX_FILES) break
                     val parsed = FilenameParser.parse(entry.name)
-                    val encoded = AlistPath.encode(entry.path)
+                    val encoded = RemotePath.encode(entry.path)
                     val existing = repository.mediaByPath(encoded)
                     // 本地条目的 fileModified 是毫秒，这里统一换算，
                     // 免得同一张表里混着两种单位
@@ -213,7 +218,7 @@ class AlistScanner(
         val done = RemoteScanState.Done(found, added, covers)
         _state.value = done
         // 手动同步和冷启动自动同步都会走到这里，时间戳统一在成功时写
-        runCatching { settings.markAlistSynced() }
+        runCatching { settings.markRemoteSynced() }
         Log.i(
             TAG,
             "网盘同步完成：$dirs 个目录，$found 个视频，新增 $added 个，" +
@@ -229,11 +234,11 @@ class AlistScanner(
      * 网盘条目在本地根本没有文件，不在这里下好，海报墙就只能等 TMDB 那一档。
      */
     private suspend fun awaitCollection(
-        client: AlistClient,
+        source: StorageSource,
         dirPath: String,
         category: String?,
         naming: LibraryLayout.Seasoning,
-        entries: List<AlistEntry>,
+        entries: List<RemoteEntry>,
         coverChecked: HashSet<Long>,
         onCover: () -> Unit
     ): Long {
@@ -241,7 +246,7 @@ class AlistScanner(
         val fallback = dirPath.trimEnd('/').substringAfterLast('/').ifBlank { "网盘" }
         val title = FilenameParser.collectionTitleFromDir(dirPath, fallback).ifBlank { fallback }
         val id = repository.ensureCollection(
-            dirPath = AlistPath.encode(dirPath),
+            dirPath = RemotePath.encode(dirPath),
             title = title,
             category = category,
             seriesTitle = naming.seriesTitle,
@@ -254,12 +259,12 @@ class AlistScanner(
         if (!current.isNullOrBlank() && File(current).exists()) return id
 
         val image = entries.asSequence()
-            .filter { !it.isDir && AlistClient.isImage(it.name) }
+            .filter { !it.isDir && StorageSource.isImage(it.name) }
             .minByOrNull { coverRank(it.name) }
             ?: return id
 
         val dest = File(File(context.filesDir, "posters").apply { mkdirs() }, "c$id.jpg")
-        val saved = runCatching { download(client, image.path, dest) }.getOrDefault(false)
+        val saved = runCatching { download(source, image.path, dest) }.getOrDefault(false)
         if (saved) {
             repository.updateCollectionPoster(id, dest.absolutePath)
             onCover()
@@ -276,12 +281,17 @@ class AlistScanner(
         else -> 3
     }
 
-    private suspend fun download(client: AlistClient, path: String, dest: File): Boolean {
-        val url = client.imageUrl(path)
+    private suspend fun download(source: StorageSource, path: String, dest: File): Boolean {
+        val url = source.imageUrl(path)
+        val headers = source.authHeaders
         val tmp = File(dest.parentFile, dest.name + ".part")
         val ok = withContext(Dispatchers.IO) {
             runCatching {
-                http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                val request = Request.Builder()
+                    .url(url)
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .build()
+                http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@use false
                     val body = response.body ?: return@use false
                     body.byteStream().use { input ->

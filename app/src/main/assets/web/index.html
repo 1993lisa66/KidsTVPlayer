@@ -191,14 +191,19 @@
   </div>
 
   <div class="card">
-    <h2>Alist 网盘 <span class="tag" id="alistTag">未配置</span></h2>
-    <div class="muted">只填连接信息；电视首页「Alist 网盘」里浏览目录、选片播放，不同步进媒体库。</div>
+    <h2>网盘 <span class="tag" id="alistTag">未配置</span></h2>
+    <div class="muted">支持 Alist / OpenList 和标准 WebDAV。填好连接信息后，电视首页「网盘」可直接浏览播放，也可以在家长设置里「同步网盘」把整目录并入媒体库。</div>
+    <label>协议类型</label>
+    <select id="alistKind">
+      <option value="alist">Alist / OpenList（推荐，带宽更好）</option>
+      <option value="webdav">WebDAV（CloudDrive2 / 群晖 / 路由器 / NAS）</option>
+    </select>
     <label>服务地址</label>
-    <input type="text" id="alistBase" placeholder="http://192.168.5.18:5244" autocomplete="off">
+    <input type="text" id="alistBase" placeholder="Alist：http://192.168.5.18:5244　WebDAV：http://192.168.5.18:19798/dav" autocomplete="off">
     <div class="row">
       <div>
         <label>用户名</label>
-        <input type="text" id="alistUser" placeholder="admin" autocomplete="off">
+        <input type="text" id="alistUser" placeholder="Alist 通常是 admin" autocomplete="off">
       </div>
       <div>
         <label>密码</label>
@@ -210,12 +215,12 @@
     <div class="muted" id="alistHint" style="margin-top:8px"></div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
       <input type="checkbox" id="alistEnabled" style="width:auto">
-      <span>启用 Alist 网盘</span>
+      <span>启用网盘</span>
     </label>
     <div class="grid-btns">
-      <button onclick="saveAlist()">保存配置</button>
-      <button onclick="testAlist()">测试连接</button>
-      <button class="ghost" onclick="browseAlist('')">浏览目录</button>
+      <button onclick="saveSource()">保存配置</button>
+      <button onclick="testSource()">测试连接</button>
+      <button class="ghost" onclick="browseSource('')">浏览目录</button>
     </div>
     <div id="alistList" style="max-height:280px;overflow:auto;margin-top:10px"></div>
   </div>
@@ -376,19 +381,22 @@ function render(d) {
       ? '检测到：' + d.mounts.join('  ')
       : '未检测到额外挂载点';
   }
-  renderAlist(d);
+  renderSource(d);
   renderCategories(d);
 }
 
-/** Alist 卡片：状态 + 表单回填（打字时不覆盖） */
-function renderAlist(d) {
-  const a = d.alist || {};
-  $('alistTag').textContent = a.usable ? '已启用' : (a.baseUrl ? '未启用' : '未配置');
+/** 网盘卡片：状态 + 表单回填（打字时不覆盖） */
+function renderSource(d) {
+  // source 是新字段；老电视固件只回 alist，两个都认
+  const a = d.source || d.alist || {};
+  const kind = a.kind === 'webdav' ? 'WebDAV' : 'Alist';
+  $('alistTag').textContent = a.usable ? kind + ' 已启用' : (a.baseUrl ? kind + ' 未启用' : '未配置');
   $('alistHint').textContent = a.hasPassword
     ? '密码已保存在电视本地，密码框留空表示沿用'
     : '还没保存密码';
 
   if (!isEditing()) {
+    $('alistKind').value = a.kind || 'alist';
     $('alistBase').value = a.baseUrl || '';
     $('alistUser').value = a.username || '';
     $('alistRoot').value = a.rootPath || '/';
@@ -397,22 +405,24 @@ function renderAlist(d) {
 
 }
 
-async function saveAlist() {
-  const r = await api('/api/alist', {
+async function saveSource() {
+  const r = await api('/api/source', {
+    kind: $('alistKind').value,
     baseUrl: $('alistBase').value.trim(),
     username: $('alistUser').value.trim(),
     password: $('alistPass').value,
     rootPath: $('alistRoot').value.trim() || '/',
     enabled: $('alistEnabled').checked ? 'true' : 'false'
   });
-  toast(r.ok ? 'Alist 配置已保存' : (r.error || '保存失败'), !r.ok);
+  toast(r.ok ? '网盘配置已保存' : (r.error || '保存失败'), !r.ok);
   if (r.ok) $('alistPass').value = '';
   refresh();
 }
 
-async function testAlist() {
-  toast('正在连接 Alist…');
-  const r = await api('/api/alist/test', {
+async function testSource() {
+  toast('正在连接…');
+  const r = await api('/api/source/test', {
+    kind: $('alistKind').value,
     baseUrl: $('alistBase').value.trim(),
     username: $('alistUser').value.trim(),
     password: $('alistPass').value,
@@ -422,12 +432,12 @@ async function testAlist() {
 }
 
 /** 目录浏览：点文件夹会把「起始目录」填成该路径，省得手打 */
-async function browseAlist(path) {
+async function browseSource(path) {
   const box = $('alistList');
   box.innerHTML = '<div class="muted">读取中…</div>';
   let r;
   try {
-    r = await api('/api/alist/browse?path=' + encodeURIComponent(path || ''));
+    r = await api('/api/source/browse?path=' + encodeURIComponent(path || ''));
   } catch (e) {
     box.innerHTML = '';
     return;
@@ -463,7 +473,7 @@ async function browseAlist(path) {
     if (e.dir) {
       row.onclick = () => {
         $('alistRoot').value = e.path;
-        browseAlist(e.path);
+        browseSource(e.path);
       };
     }
     box.appendChild(row);

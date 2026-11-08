@@ -4,7 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
-import com.kidstv.player.data.alist.AlistPath
+import com.kidstv.player.data.source.RemotePath
 import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.MediaItemEntity
 import kotlinx.coroutines.CoroutineScope
@@ -185,7 +185,7 @@ class ScrapeEngine(
     /** @return 本条是否拿到了封面（拿不到时仍会写 scraped=1，避免每次启动都重试同一批死文件） */
     private suspend fun scrapeOne(item: MediaItemEntity, state: RunState, force: Boolean = false): Boolean {
         val video = File(item.filePath)
-        val remote = AlistPath.isRemote(item.filePath)
+        val remote = RemotePath.isRemote(item.filePath)
         if (!remote && !video.exists()) {
             // 文件不在了：标记为已处理，否则每次启动都会重扫这一条
             Log.w(TAG, "源文件不可达（父目录存在=${video.parentFile?.exists()}）：${video.name.take(40)}")

@@ -23,7 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
-import com.kidstv.player.data.alist.AlistPath
+import com.kidstv.player.data.source.RemotePath
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
 import com.kidstv.player.player.VlcEngine
@@ -97,6 +97,18 @@ class PlayerActivity : AppCompatActivity() {
 
     /** 远端直链重试只做一次，避免 403 死循环反复 prepare */
     private var remoteRetried = false
+
+    /**
+     * 这一集要带给播放器的 HTTP 头。
+     *
+     * 本地文件是空 Map；Alist 的直链自带签名也不需要头；
+     * WebDAV 必须带 `Authorization: Basic xxx`，否则 ExoPlayer 一 prepare 就 401。
+     * VLC 走自己的网络层拿不到 header，凭证改由 [vlcUri] 带在 URL 里。
+     */
+    private var httpHeaders: Map<String, String> = emptyMap()
+
+    /** libVLC 兜底用的地址：WebDAV 时 URL 里带 userinfo，本地文件时为空 */
+    private var vlcUri: Uri? = null
 
     /** 播放速度档位：慢放 + 常速 + 加速 */
     private var speedIndex = DEFAULT_SPEED_INDEX
@@ -189,26 +201,26 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * 当前这一集在 Alist 里的路径；null 表示本地文件。
+     * 当前这一集在网盘里的路径；null 表示本地文件。
      *
      * 两个来源合并到这里：
      *   - 「网盘」浏览点播：没有媒体库记录，路径直接通过 Intent 带进来（[directPath]）；
-     *   - 媒体库里的网盘条目：`filePath` 带 `alist://` 前缀，剥掉前缀就是 Alist 路径。
+     *   - 媒体库里的网盘条目：`filePath` 带 `alist://` 前缀，剥掉前缀就是服务端内路径。
      *
-     * 两者后续流程完全一致：现取带 sign 的直链 → 交给 ExoPlayer / VLC。
+     * 两者后续流程完全一致：现取播放地址 → 交给 ExoPlayer / VLC。
      * 区别只在媒体库条目有 id，能存播放进度、能进历史。
      */
     private fun remotePathOf(): String? =
         directPath ?: item?.filePath
-            ?.takeIf { AlistPath.isRemote(it) }
-            ?.let { AlistPath.decode(it) }
+            ?.takeIf { RemotePath.isRemote(it) }
+            ?.let { RemotePath.decode(it) }
 
     /**
      * 这一集还能不能播。本地看文件在不在，网盘条目在库里的 online 状态已经说明了，
-     * 真取不到直链时播放页会自己报错，不必在这里逐个探一遍网络。
+     * 真取不到地址时播放页会自己报错，不必在这里逐个探一遍网络。
      */
     private fun available(media: MediaItemEntity): Boolean =
-        AlistPath.isRemote(media.filePath) || File(media.filePath).exists()
+        RemotePath.isRemote(media.filePath) || File(media.filePath).exists()
 
     /**
      * 起播。本地文件直接给 File；网盘必须先换带签名的直链，
@@ -223,6 +235,11 @@ class PlayerActivity : AppCompatActivity() {
             lifecycleScope.launch { playRemote(positionMs) }
             return
         }
+
+        // 本地文件：上一集若是网盘条目，残留的鉴权头会让某些服务端行为异常，
+        // 这里显式清掉，保证「本地播放不带任何头」
+        httpHeaders = emptyMap()
+        vlcUri = null
 
         val media = item ?: return
         val file = File(media.filePath)
@@ -239,8 +256,11 @@ class PlayerActivity : AppCompatActivity() {
     /**
      * 远端起播。
      *
-     * 直链带 sign 且会过期，**每次起播都要现取**，不能缓存。
-     * [relogin] 为 true 时强制重新登录，用于播放中途 403（Alist 重启 / token 失效）。
+     * 地址可能是 Alist 的签名直链（带 sign、会过期），也可能是 WebDAV 的文件 URL
+     * （本身不过期，但需要 Basic Auth 头）—— 差异全在 [StorageSource] 里，
+     * 这里只管「现取地址 + 把该带的头带上」。
+     *
+     * [relogin] 为 true 时强制重新认证，用于播放中途 403（Alist 重启 / token 失效）。
      */
     private suspend fun playRemote(positionMs: Long, relogin: Boolean = false) {
         val path = remotePathOf() ?: return
@@ -248,16 +268,21 @@ class PlayerActivity : AppCompatActivity() {
         showOsd(getString(R.string.player_connecting), Formats.clock(positionMs), 15_000)
 
         val url = runCatching {
-            val client = ServiceLocator.alistClient()
-            if (relogin) client.relogin()
-            client.rawUrl(path)
+            val source = ServiceLocator.source()
+            if (relogin) source.relogin()
+            // 鉴权信息随协议而变：Alist 为空，WebDAV 是 Basic Auth
+            httpHeaders = source.authHeaders
+            source.playUrl(path)
         }.getOrElse { error ->
-            Log.e(TAG, "取直链失败「$path」：${error.message}", error)
+            Log.e(TAG, "取播放地址失败「$path」：${error.message}", error)
             osdHandler.removeCallbacks(hideOsd)
             binding.osd.isVisible = false
-            showError(error.message ?: "Alist 连接失败")
+            showError(error.message ?: "网盘连接失败")
             return
         }
+
+        // 兜底内核要用带凭证的地址，只在这里算一次
+        vlcUri = runCatching { Uri.parse(ServiceLocator.source().playerUrl(url)) }.getOrNull()
 
         Log.i(TAG, "远端起播「$path」url=${url.take(140)}")
         startPlayer(Uri.parse(url), positionMs)
@@ -272,11 +297,13 @@ class PlayerActivity : AppCompatActivity() {
         // 一套 DataSource 同时服务 file:// 和 http(s)://：
         // DefaultDataSource 按 scheme 分发，底层 http 工厂统一带 UA —— 部分网盘（阿里云盘等）
         // 会校验 UA，不带直接 403；setAllowCrossProtocolRedirects 用于 http → https 的 CDN 跳转。
+        // defaultRequestProperties 是 WebDAV 的 Basic Auth 落点：本地文件时是空 Map，无副作用。
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(USER_AGENT)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
             .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(httpHeaders)
 
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
@@ -376,7 +403,7 @@ class PlayerActivity : AppCompatActivity() {
                     val resume = exo.currentPosition.takeIf { it > 0L } ?: savedPosition
                     savePosition()
                     Log.w(TAG, "硬解失败（${error.errorCodeName}），切换 libVLC 兜底 from=${resume}ms")
-                    startVlc(lastUri!!, resume, getString(R.string.player_fallback))
+                    startVlc(vlcUri ?: lastUri!!, resume, getString(R.string.player_fallback))
                     return
                 }
                 showError(error.message ?: "播放失败，可能是格式不受支持")
@@ -419,15 +446,23 @@ class PlayerActivity : AppCompatActivity() {
         val engine = VlcEngine(this, binding.vlcHost) { event -> runOnUiThread { onVlcEvent(event) } }
         vlc = engine
         vlcPaused = false
-        Log.i(TAG, "libVLC 起播 uri=$uri from=${positionMs}ms")
+        Log.i(TAG, "libVLC 起播 uri=${safeUrl(uri)} from=${positionMs}ms")
         engine.play(uri, positionMs, speed)
         updateSpeedBadge()
 
         notice?.let { showOsd(it, Formats.clock(positionMs), 2_800) }
     }
 
-    private fun onVlcEvent(event: VlcEngine.Event) {
-        // VLC 在解码线程回调，runOnUiThread 排到主线程时页面可能已经退出了
+    /**
+     * 日志用的地址。
+     *
+     * WebDAV 的兜底地址把账号密码放在 userinfo 里，原样打印等于把密码写进 logcat
+     * （家长排查问题时随手就截图发出去了），这里统一抹成 `***`。
+     */
+    private fun safeUrl(uri: Uri): String =
+        uri.toString().replace(Regex("//[^/@]+@"), "//***@")
+
+    private fun onVlcEvent(event: VlcEngine.Event) {        // VLC 在解码线程回调，runOnUiThread 排到主线程时页面可能已经退出了
         if (isFinishing || isDestroyed) return
         when (event) {
             VlcEngine.Event.Playing -> {

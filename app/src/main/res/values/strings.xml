@@ -49,17 +49,17 @@
     <string name="empty_title_filter">这个分类还没有影片</string>
     <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>
 
-    <!-- Alist 目录浏览 -->
-    <string name="alist_title">Alist 网盘</string>
-    <string name="alist_hint">OK 进入目录 / 播放视频 · 返回键上一层 · MENU 回根目录</string>
-    <string name="alist_loading">正在读取目录…</string>
-    <string name="alist_empty">这个目录里没有视频</string>
-    <string name="alist_not_configured">还没有配置 Alist。请在手机浏览器打开 %1$s 填写地址和账号</string>
-    <string name="alist_failed">读取失败：%1$s\n\n按 OK 重试</string>
-    <string name="alist_dir_count">%1$d 个目录 · %2$d 个视频</string>
-    <string name="alist_badge_dir">目录</string>
-    <string name="alist_badge_video">视频</string>
-    <string name="alist_dir_arrow">›</string>
+    <!-- 网盘目录浏览（协议无关：Alist / WebDAV 走同一套界面） -->
+    <string name="remote_title">网盘</string>
+    <string name="remote_hint">OK 进入目录 / 播放视频 · 返回键上一层 · MENU 回根目录</string>
+    <string name="remote_loading">正在读取目录…</string>
+    <string name="remote_empty">这个目录里没有视频</string>
+    <string name="remote_not_configured">还没有配置网盘。请在手机浏览器打开 %1$s 填写协议、地址和账号</string>
+    <string name="remote_failed">读取失败：%1$s\n\n按 OK 重试</string>
+    <string name="remote_dir_count">%1$d 个目录 · %2$d 个视频</string>
+    <string name="remote_badge_dir">目录</string>
+    <string name="remote_badge_video">视频</string>
+    <string name="remote_dir_arrow">›</string>
 
     <string name="unknown_collection">未分类</string>
     <string name="episode_label">第 %1$d 集</string>
@@ -144,17 +144,17 @@
     <string name="notif_rest">已到休息时间</string>
 
     <string name="player_error">无法播放该视频：%1$s</string>
-    <string name="player_connecting">正在连接 Alist…</string>
-    <string name="parent_alist_idle">Alist：未配置（在网页端填地址和账号）</string>
-    <string name="parent_alist_off">Alist：已配置但未启用</string>
-    <string name="parent_alist_synced">Alist：%1$s · 媒体库里有 %2$d 个网盘视频</string>
-    <string name="parent_alist_not_synced">Alist：%1$s · 还没同步过，点右边开始</string>
-    <string name="parent_alist_sync">同步网盘</string>
-    <string name="parent_alist_syncing">开始同步网盘…</string>
-    <string name="parent_alist_syncing_count">同步网盘：%1$d 个目录 / %2$d 个视频</string>
-    <string name="parent_alist_sync_done">网盘同步完成：%1$d 个视频</string>
-    <string name="parent_alist_sync_failed">网盘同步失败：%1$s</string>
-    <string name="parent_alist_sync_need_config">还没有配置 Alist，先在网页端填地址和账号</string>
+    <string name="player_connecting">正在连接网盘…</string>
+    <string name="parent_remote_idle">网盘：未配置（在网页端选协议、填地址和账号）</string>
+    <string name="parent_remote_off">网盘：已配置但未启用</string>
+    <string name="parent_remote_synced">%1$s：%2$s · 媒体库里有 %3$d 个网盘视频</string>
+    <string name="parent_remote_not_synced">%1$s：%2$s · 还没同步过，点右边开始</string>
+    <string name="parent_remote_sync">同步网盘</string>
+    <string name="parent_remote_syncing">开始同步网盘…</string>
+    <string name="parent_remote_syncing_count">同步网盘：%1$d 个目录 / %2$d 个视频</string>
+    <string name="parent_remote_sync_done">网盘同步完成：%1$d 个视频</string>
+    <string name="parent_remote_sync_failed">网盘同步失败：%1$s</string>
+    <string name="parent_remote_sync_need_config">还没有配置网盘，先在网页端选协议、填地址和账号</string>
 
     <string name="player_osd_play">播放</string>
     <string name="player_osd_pause">暂停</string>

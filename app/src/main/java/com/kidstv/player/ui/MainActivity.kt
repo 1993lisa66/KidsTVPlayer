@@ -105,14 +105,14 @@ class MainActivity : AppCompatActivity() {
         }
         // 不等着整库同步，直接进网盘挑一集看
         binding.btnAlist.setOnClickListener {
-            startActivity(Intent(this, AlistBrowserActivity::class.java))
+            startActivity(Intent(this, RemoteBrowserActivity::class.java))
         }
         // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
         binding.btnOpenAlist.setOnClickListener {
-            startActivity(Intent(this, AlistBrowserActivity::class.java))
+            startActivity(Intent(this, RemoteBrowserActivity::class.java))
         }
 
         ensurePermission()

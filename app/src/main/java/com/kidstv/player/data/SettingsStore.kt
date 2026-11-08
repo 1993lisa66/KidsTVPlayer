@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kidstv.player.data.source.SourceConfig
+import com.kidstv.player.data.source.SourceKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -52,30 +54,6 @@ data class TmdbConfig(
     val enabled: Boolean get() = apiKey.isNotBlank()
 }
 
-/**
- * Alist 服务端配置。账号密码只存在电视本机 DataStore 里，
- * 网页端读取时只回 isPassSet，不回显明文。
- */
-data class AlistConfig(
-    val baseUrl: String = "",
-    val username: String = "",
-    val password: String = "",
-    /** 只在 Alist 内同步这个目录以下的视频，避免把整个网盘拉进来 */
-    val rootPath: String = "/",
-    val enabled: Boolean = false
-) {
-    /** 地址和账号都齐了才算可用；Alist 允许匿名访问时 username 可以为空 */
-    val usable: Boolean get() = enabled && baseUrl.isNotBlank()
-
-    val normalizedBase: String
-        get() = baseUrl.trim().trimEnd('/').let {
-            if (it.isEmpty()) it else if (it.startsWith("http")) it else "http://$it"
-        }
-
-    val normalizedRoot: String
-        get() = "/" + rootPath.trim().trim('/')
-}
-
 class SettingsStore(private val context: Context) {
 
     val configFlow: Flow<WatchConfig> = context.dataStore.data.map { p ->
@@ -98,17 +76,20 @@ class SettingsStore(private val context: Context) {
     /** 合集内视图样式：0 列表 / 1 卡片 */
     val episodeViewFlow: Flow<Int> = context.dataStore.data.map { p -> p[EP_VIEW] ?: 0 }
 
-    val alistFlow: Flow<AlistConfig> = context.dataStore.data.map { p -> p.toAlist() }
+    val sourceFlow: Flow<SourceConfig> = context.dataStore.data.map { p -> p.toSource() }
 
-    suspend fun alist(): AlistConfig = alistFlow.first()
+    suspend fun source(): SourceConfig = sourceFlow.first()
 
-    suspend fun saveAlist(config: AlistConfig) {
+    suspend fun saveSource(config: SourceConfig) {
         context.dataStore.edit { p ->
+            // key 名保持 alist_* 不变：这里是电视上唯一一份配置，
+            // 改成 source_* 会让已经配好的地址账号在升级后凭空消失。
             p[ALIST_BASE] = config.normalizedBase
             p[ALIST_USER] = config.username.trim()
             p[ALIST_PASS] = config.password
             p[ALIST_ROOT] = config.normalizedRoot
             p[ALIST_ENABLED] = config.enabled
+            p[SOURCE_KIND] = config.kind.key
         }
     }
 
@@ -118,14 +99,17 @@ class SettingsStore(private val context: Context) {
      * 冷启动会自动同步一次（孩子开机就该看到网盘内容），但节流到半小时一次：
      * 每次同步是几百个 HTTP 请求，家长拔了又插电源的场景不该反复跑。
      */
-    suspend fun alistLastSync(): Long =
+    suspend fun remoteLastSync(): Long =
         context.dataStore.data.map { it[ALIST_LAST_SYNC] ?: 0L }.first()
 
-    suspend fun markAlistSynced(at: Long = System.currentTimeMillis()) {
+    suspend fun markRemoteSynced(at: Long = System.currentTimeMillis()) {
         context.dataStore.edit { it[ALIST_LAST_SYNC] = at }
     }
 
-    private fun Preferences.toAlist(): AlistConfig = AlistConfig(        baseUrl = this[ALIST_BASE] ?: "",
+    private fun Preferences.toSource(): SourceConfig = SourceConfig(
+        // 老配置里没有这个 key，[SourceKind.of] 会回落到 ALIST
+        kind = SourceKind.of(this[SOURCE_KIND]),
+        baseUrl = this[ALIST_BASE] ?: "",
         username = this[ALIST_USER] ?: "",
         password = this[ALIST_PASS] ?: "",
         rootPath = this[ALIST_ROOT] ?: "/",
@@ -281,6 +265,9 @@ class SettingsStore(private val context: Context) {
         private val ALIST_ROOT = stringPreferencesKey("alist_root")
         private val ALIST_ENABLED = booleanPreferencesKey("alist_enabled")
         private val ALIST_LAST_SYNC = longPreferencesKey("alist_last_sync")
+
+        /** 协议类型。WebDAV 支持是后加的，单独一个 key，缺省回落到 Alist */
+        private val SOURCE_KIND = stringPreferencesKey("source_kind")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
