@@ -26,8 +26,9 @@ import kotlinx.coroutines.launch
  * 想继续看就长按 OK，题也自带一块能用方向键操作的键盘。
  *
  *  - SESSION：长按 OK 可验证解锁（冷却没走完时长按静默忽略，屏幕上不写字）
- *  - DAILY_LIMIT：当日锁定，长按无效，跨天自动解除
  *  - 长按 MENU 进家长设置
+ *
+ * 每日总限时已取消，遮罩只由「本轮时长用尽」触发，答对即再给一轮。
  */
 class RestOverlayActivity : AppCompatActivity() {
 
@@ -118,21 +119,12 @@ class RestOverlayActivity : AppCompatActivity() {
             ?: RestReason.SESSION
 
         // 熄屏语音：让小孩不用盯着屏幕就知道该歇了
-        val ttsRes = if (reason == RestReason.DAILY_LIMIT) {
-            R.raw.tts_daily
-        } else {
-            R.raw.tts_session
-        }
-        com.kidstv.player.util.TtsController.play(ttsRes)
+        com.kidstv.player.util.TtsController.play(R.raw.tts_session)
 
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
             difficulty = config.difficulty
-            if (reason == RestReason.DAILY_LIMIT) {
-                showLocked()
-            } else {
-                cooldownTicker.start(config.cooldownSec)
-            }
+            cooldownTicker.start(config.cooldownSec)
         }
 
         handler.postDelayed(dayWatcher, 30_000L)
@@ -154,15 +146,8 @@ class RestOverlayActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** 每日上限：不给验证入口，屏幕上也不写字，到点自动跨天解除 */
-    private fun showLocked() {
-        canVerify = false
-        cooldownLeft = 0
-    }
-
     /** 长按 OK：冷却好了才出题；冷却中静默忽略，不打扰画面 */
     private fun requestVerify() {
-        if (reason == RestReason.DAILY_LIMIT) return
         if (challengeShowing) return
         if (!canVerify || cooldownLeft > 0) return
         showChallenge()
@@ -249,7 +234,6 @@ class RestOverlayActivity : AppCompatActivity() {
                 settings.rolloverIfNeeded()
                 WatchController.onNewDay()
                 WatchController.persist(settings)
-                if (reason == RestReason.DAILY_LIMIT) finish()
             }
         }
     }

@@ -14,6 +14,7 @@
     <string name="main_parent">家长</string>
     <string name="main_refresh">刷新</string>
     <string name="main_alist">网盘</string>
+    <string name="main_history">历史</string>
 
     <string name="empty_title">还没有影片</string>
     <string name="empty_note">把 U 盘插到电视上会自动扫描，也可以直接打开网盘挑一集。</string>
@@ -26,6 +27,23 @@
     <string name="resume_kicker_with">继续观看 · %1$s</string>
     <string name="resume_time">%1$s / %2$s</string>
     <string name="resume_time_simple">已看 %1$s</string>
+
+    <string name="history_title">播放历史</string>
+    <string name="history_hint">OK 继续播放 · 长按 OK 删除这条记录</string>
+    <string name="history_count">最近 %1$d 条</string>
+    <string name="history_finished">已看完</string>
+    <string name="history_watched_all">已看完 · 下次从头播放</string>
+    <string name="history_empty">还没有播放记录</string>
+    <string name="history_empty_note">随便播一集，这里就会留下痕迹</string>
+    <string name="history_delete_title">删除这条记录？</string>
+    <string name="history_delete_message">只会清掉「%1$s」的播放进度与历史，不会删除 U 盘上的文件。</string>
+    <string name="history_delete_ok">删除记录</string>
+    <string name="history_deleted">已删除这条播放记录</string>
+    <string name="history_episode">第 %1$d 集</string>
+    <string name="history_today">今天 %1$s</string>
+    <string name="history_yesterday">昨天 %1$s</string>
+    <string name="history_days_ago">%1$d 天前</string>
+    <string name="common_cancel">取消</string>
     <string name="empty_title_scanning">正在扫描 U 盘…</string>
     <string name="empty_title_filter">这个分类还没有影片</string>
     <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>
@@ -137,8 +155,13 @@
     <string name="player_osd_fast">加速 %1$s</string>
     <string name="player_osd_slow">慢放 %1$s</string>
     <string name="player_osd_normal_speed">恢复正常速度</string>
-    <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停</string>
+    <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停 · 长按 MENU 字幕</string>
     <string name="player_next_episode">下一集 · %1$s</string>
+    <string name="player_fallback">已切换到兼容播放</string>
+    <string name="player_error_vlc">兼容模式也解不了这个视频，可能是片源损坏，建议换一个</string>
+    <string name="player_subtitle_on">字幕 开</string>
+    <string name="player_subtitle_off">字幕 关</string>
+    <string name="player_subtitle_none">这个视频没有字幕</string>
     <string name="parent_web_hint">用手机或电脑连同一个 Wi-Fi，浏览器打开：</string>
     <string name="parent_web_code">访问码：%1$s</string>
     <string name="parent_web_scope">网页端可设置 TMDB Key、精确分钟数、答错冷却、媒体目录、家长 PIN，以及给合集手动分类。</string>

@@ -25,7 +25,8 @@
         android:largeHeap="false"
         android:supportsRtl="true"
         android:theme="@style/Theme.KidsTV"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:extractNativeLibs="true">
 
         <activity
             android:name=".ui.MainActivity"
@@ -65,6 +66,11 @@
 
         <activity
             android:name=".ui.AlistBrowserActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".ui.HistoryActivity"
             android:exported="false"
             android:screenOrientation="landscape" />
 

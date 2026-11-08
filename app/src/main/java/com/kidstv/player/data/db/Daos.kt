@@ -351,6 +351,29 @@ interface MediaDao {
     )
     fun observeResume(): Flow<ResumeItem?>
 
+    /**
+     * 播放历史：最近播过的 N 条。
+     *
+     * 与「继续观看」刻意不同：**不排除看完的**。历史页要回答的是「我看过什么」，
+     * 一集看完了也应该留在列表里，否则连着看完几集之后历史就空了。
+     */
+    @Query(
+        """
+        SELECT m.*, c.title AS collectionTitle, c.posterPath AS collectionPoster
+        FROM media_item m
+        LEFT JOIN collection c ON c.id = m.collectionId
+        WHERE m.offline = 0
+          AND m.lastPlayedAt > 0
+        ORDER BY m.lastPlayedAt DESC
+        LIMIT :limit
+        """
+    )
+    fun observeHistory(limit: Int): Flow<List<ResumeItem>>
+
+    /** 删一条历史：进度和时间一起清，这条回到「没看过」的状态 */
+    @Query("UPDATE media_item SET positionMs = 0, lastPlayedAt = 0 WHERE id = :id")
+    suspend fun clearHistory(id: Long)
+
     @Query("UPDATE media_item SET durationMs = :durationMs WHERE id = :id")
     suspend fun updateDuration(id: Long, durationMs: Long)
 

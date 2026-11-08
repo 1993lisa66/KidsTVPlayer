@@ -11,6 +11,7 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -24,8 +25,10 @@ import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
+import com.kidstv.player.player.VlcEngine
 import com.kidstv.player.util.Formats
 import com.kidstv.player.util.NaturalOrder
+import com.kidstv.player.util.SubtitleFinder
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import com.kidstv.player.watch.WatchTimerService
@@ -45,6 +48,31 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
+
+    /**
+     * 兜底内核。只在 ExoPlayer 报错后创建，之后这一集都用它播
+     * （VLC 的软解器已经起来了，来回切内核只会重复失败）。
+     */
+    private var vlc: VlcEngine? = null
+
+    /** 本集是否已经切到 VLC：切过就不再给 Exo 机会 */
+    private var fellBack = false
+
+    /** 当前正在播的地址：兜底重播要用同一个 uri */
+    private var lastUri: Uri? = null
+
+    /** 同名字幕（本地才有）；Exo 与 VLC 各用各的方式挂载 */
+    private var subtitleFile: File? = null
+
+    /** 字幕开关，长按 MENU 切换 */
+    private var subtitleOn = true
+
+    /** VLC 侧是否已经播到结尾（它的 time 在 ENDED 后不可靠） */
+    private var vlcEnded = false
+
+    /** VLC 的暂停状态：它的 pause 是异步的，读 isPlaying 会拿到旧值 */
+    private var vlcPaused = false
+
     private var item: MediaItemEntity? = null
 
     /**
@@ -126,20 +154,12 @@ class PlayerActivity : AppCompatActivity() {
                 return@launch
             }
 
-            if (isLocked(config.dailyEnabled, config.dailySec, counters.dailyTotalSec, counters.dailyBonusMinutes)) {
-                launchRest(RestReason.DAILY_LIMIT)
-                return@launch
-            }
-
             startWatchService()
             playFrom(savedPosition)
             observeRestState()
             startProgressSaver()
         }
     }
-
-    private fun isLocked(enabled: Boolean, dailySec: Long, usedSec: Long, bonusMinutes: Int): Boolean =
-        enabled && usedSec >= dailySec + bonusMinutes * 60L
 
     /**
      * 本次该从哪开始播。
@@ -162,10 +182,10 @@ class PlayerActivity : AppCompatActivity() {
      * 写库 / 续播前的位置归一：落在片尾（或已经结束）就记 0。
      * 只有「真的还能接着看」的位置才值得保存，否则下次起播又会撞上同一个问题。
      */
-    private fun normalizePosition(exo: ExoPlayer?, rawPosition: Long): Long {
-        if (exo != null && exo.playbackState == Player.STATE_ENDED) return 0L
+    private fun normalizePosition(rawPosition: Long): Long {
+        if (isEndedNow()) return 0L
         val position = rawPosition.coerceAtLeast(0L)
-        val duration = exo?.duration?.takeIf { it > 0L } ?: item?.durationMs ?: 0L
+        val duration = durationNow()
         if (duration > 0L && position >= duration - TAIL_GUARD_MS) return 0L
         return position
     }
@@ -183,8 +203,11 @@ class PlayerActivity : AppCompatActivity() {
         remoteRetried = false
         releasePlayer()
         binding.error.isVisible = false
+        subtitleOn = true
 
         if (directPath != null) {
+            // 远端没有本地目录可探测，字幕只能靠内嵌轨（两个内核都会自己认）
+            subtitleFile = null
             lifecycleScope.launch { playRemote(positionMs) }
             return
         }
@@ -195,7 +218,14 @@ class PlayerActivity : AppCompatActivity() {
             showError("文件不存在，请检查 U 盘是否插好")
             return
         }
-        startPlayer(Uri.fromFile(file), positionMs)
+        // 同名字幕先探测好：ExoPlayer 要显式挂 SubtitleConfiguration，VLC 要 addSlave，
+        // 两者都不会自己去找「001_第001集.srt」这种旁边的文件。
+        subtitleFile = SubtitleFinder.find(file)
+        subtitleFile?.let { Log.i(TAG, "发现字幕「${it.name}」") }
+
+        val uri = Uri.fromFile(file)
+        // 本集已经确认过 Exo 播不了，直接走 VLC，别再让它失败一次耽误十几秒
+        if (fellBack) startVlc(uri, positionMs) else startPlayer(uri, positionMs)
     }
 
     /**
@@ -228,6 +258,8 @@ class PlayerActivity : AppCompatActivity() {
     @OptIn(UnstableApi::class)
     private fun startPlayer(uri: Uri, positionMs: Long) {
         releasePlayer()
+        lastUri = uri
+        vlcEnded = false
 
         // 一套 DataSource 同时服务 file:// 和 http(s)://：
         // DefaultDataSource 按 scheme 分发，底层 http 工厂统一带 UA —— 部分网盘（阿里云盘等）
@@ -328,17 +360,130 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 osdHandler.removeCallbacks(hideOsd)
                 binding.osd.isVisible = false
+
+                // 硬解不支持（RMVB / WMV / HEVC 10bit）或容器解析失败：切 libVLC 同位置重播。
+                // 文件真的不存在就不折腾了，换内核也找不到文件。
+                val missing = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                if (!missing && !fellBack && lastUri != null) {
+                    val resume = exo.currentPosition.takeIf { it > 0L } ?: savedPosition
+                    savePosition()
+                    Log.w(TAG, "硬解失败（${error.errorCodeName}），切换 libVLC 兜底 from=${resume}ms")
+                    startVlc(lastUri!!, resume, getString(R.string.player_fallback))
+                    return
+                }
                 showError(error.message ?: "播放失败，可能是格式不受支持")
             }
         })
 
         Log.i(TAG, "起播 uri=$uri from=${positionMs}ms")
-        exo.setMediaItem(MediaItem.fromUri(uri), positionMs.coerceAtLeast(0L))
+
+        // 外挂字幕显式挂上去；内嵌字幕靠下面的 preferredTextLanguage 自动选中
+        val builder = MediaItem.Builder().setUri(uri)
+        val subtitle = subtitleFile
+        if (subtitle != null && subtitle.exists()) {
+            builder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subtitle))
+                        .setMimeType(SubtitleFinder.mimeOf(subtitle))
+                        .setLanguage("zh")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                )
+            )
+        }
+
+        exo.setMediaItem(builder.build(), positionMs.coerceAtLeast(0L))
+        // 默认选中中文文本轨（内嵌字幕大多标 chi/zh）；关字幕时整类禁用
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setPreferredTextLanguage("zh")
+            .setSelectUndeterminedTextLanguage(true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitleOn)
+            .build()
         exo.prepare()
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = true
         updateSpeedBadge()
     }
+
+    // ---------- libVLC 兜底 ----------
+
+    /**
+     * 用 libVLC 起播。同一集内只会走到这里一次（[fellBack] 置位后不再回 Exo）。
+     *
+     * VLC 走软解，`--no-drop-late-frames` 这种选项已经在 [VlcEngine] 里设好；
+     * 这里只负责把界面从 PlayerView 切到 vlc_host，并把事件接回现有的
+     * 「进度保存 / 自动连播 / 休息联动」逻辑。
+     */
+    private fun startVlc(uri: Uri, positionMs: Long, notice: String? = null) {
+        fellBack = true
+        lastUri = uri
+        vlcEnded = false
+        releasePlayer()
+
+        binding.playerView.isVisible = false
+        binding.vlcHost.isVisible = true
+        binding.error.isVisible = false
+
+        val engine = VlcEngine(this, binding.vlcHost) { event -> runOnUiThread { onVlcEvent(event) } }
+        vlc = engine
+        vlcPaused = false
+        Log.i(TAG, "libVLC 起播 uri=$uri from=${positionMs}ms")
+        engine.play(uri, positionMs, subtitleFile, speed)
+        updateSpeedBadge()
+
+        notice?.let { showOsd(it, Formats.clock(positionMs), 2_800) }
+    }
+
+    private fun onVlcEvent(event: VlcEngine.Event) {
+        // VLC 在解码线程回调，runOnUiThread 排到主线程时页面可能已经退出了
+        if (isFinishing || isDestroyed) return
+        when (event) {
+            VlcEngine.Event.Playing -> {
+                osdHandler.removeCallbacks(hideOsd)
+                binding.osd.isVisible = false
+
+                val duration = vlc?.durationMs ?: 0L
+                if (duration > 0L) {
+                    item?.id?.let { mediaId ->
+                        ServiceLocator.appScope.launch(Dispatchers.IO) {
+                            ServiceLocator.repository.saveDuration(mediaId, duration)
+                        }
+                    }
+                }
+                pendingNextTitle?.let { title ->
+                    pendingNextTitle = null
+                    showOsd(getString(R.string.player_next_episode, title), currentTimeLabel(), 2_600)
+                }
+            }
+
+            VlcEngine.Event.EndReached -> {
+                vlcEnded = true
+                onEpisodeFinished()
+            }
+
+            VlcEngine.Event.Error -> {
+                osdHandler.removeCallbacks(hideOsd)
+                binding.osd.isVisible = false
+                showError(getString(R.string.player_error_vlc))
+            }
+        }
+    }
+
+    // ---------- 双内核统一访问 ----------
+
+    /** 当前该用哪个内核的时间轴读数 */
+    private fun positionNow(): Long =
+        vlc?.positionMs?.takeIf { it > 0L } ?: player?.currentPosition ?: savedPosition
+
+    private fun durationNow(): Long =
+        vlc?.durationMs?.takeIf { it > 0L }
+            ?: player?.duration?.takeIf { it > 0L }
+            ?: item?.durationMs ?: 0L
+
+    private fun isPlayingNow(): Boolean = vlc?.isPlaying ?: (player?.isPlaying == true)
+
+    private fun isEndedNow(): Boolean =
+        vlcEnded || player?.playbackState == Player.STATE_ENDED
 
     private fun observeRestState() {
         lifecycleScope.launch {
@@ -367,16 +512,15 @@ class PlayerActivity : AppCompatActivity() {
         progressJob = lifecycleScope.launch {
             while (isActive) {
                 delay(10_000)
-                if (player?.isPlaying == true) savePosition()
+                if (isPlayingNow()) savePosition()
             }
         }
     }
 
     private fun savePosition() {
-        val exo = player
-        val ended = exo?.playbackState == Player.STATE_ENDED
+        val ended = isEndedNow()
         // 播到结尾时 currentPosition 就是 duration，原样存库会让下次起播直接落在片尾
-        val position = normalizePosition(exo, exo?.currentPosition ?: savedPosition)
+        val position = normalizePosition(positionNow())
         savedPosition = position
         // 直连点播只记住本次会话的位置（答完题续播要用），不落库
         val mediaId = item?.id ?: return
@@ -469,6 +613,8 @@ class PlayerActivity : AppCompatActivity() {
         item = next
         directPath = null
         savedPosition = resumePositionOf(next)
+        // 换集重新给 ExoPlayer 一次机会：上一集播不了不代表这一集也不行
+        fellBack = false
         // 起播时 OSD 会被 STATE_READY 清掉，标题留到画面出来那一刻再显示
         pendingNextTitle = next.displayTitle
         playFrom(savedPosition)
@@ -481,7 +627,13 @@ class PlayerActivity : AppCompatActivity() {
             it.release()
         }
         player = null
+        // 兜底内核一起放掉：不释放会一直占着 Surface 和软解线程
+        vlc?.release()
+        vlc = null
+        vlcPaused = false
         binding.playerView.player = null
+        binding.vlcHost.isVisible = false
+        binding.playerView.isVisible = true
     }
 
     private fun showError(message: String) {
@@ -509,13 +661,23 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                player?.play()
+                if (vlc != null) {
+                    vlcPaused = false
+                    vlc?.play()
+                } else {
+                    player?.play()
+                }
                 WatchController.setPlaying(true)
                 return true
             }
 
             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                player?.pause()
+                if (vlc != null) {
+                    vlcPaused = true
+                    vlc?.pause()
+                } else {
+                    player?.pause()
+                }
                 WatchController.setPlaying(false)
                 return true
             }
@@ -545,7 +707,14 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             KeyEvent.KEYCODE_MENU -> {
-                if (down) showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
+                if (down && event.repeatCount == 0) {
+                    // 短按看按键说明，长按切字幕开关
+                    if (event.isLongPress) {
+                        toggleSubtitle()
+                    } else {
+                        showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
+                    }
+                }
                 return true
             }
         }
@@ -553,6 +722,21 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun togglePlay() {
+        val engine = vlc
+        if (engine != null) {
+            // VLC 的 pause 是异步的，isPlaying 不会立刻翻转，自己记一份状态
+            vlcPaused = !vlcPaused
+            if (vlcPaused) engine.pause() else engine.play()
+            WatchController.setPlaying(!vlcPaused)
+            showOsd(
+                if (vlcPaused) getString(R.string.player_osd_pause)
+                else getString(R.string.player_osd_play),
+                currentTimeLabel(),
+                1500
+            )
+            return
+        }
+
         val exo = player ?: return
         exo.playWhenReady = !exo.playWhenReady
         WatchController.setPlaying(exo.playWhenReady)
@@ -564,6 +748,48 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 字幕开关。
+     *
+     * Exo：禁用/启用整类 TEXT 轨道（外挂与内嵌一起生效）。
+     * VLC：spuTrack 置 -1 为关，恢复时选第一条可用轨。
+     * 片源本来就没有字幕轨时给一句提示，别让孩子以为坏了。
+     */
+    private fun toggleSubtitle() {
+        val engine = vlc
+        if (engine != null) {
+            if (!engine.hasSubtitleTracks) {
+                showOsd(getString(R.string.player_subtitle_none), currentTimeLabel(), 1800)
+                return
+            }
+            val on = engine.toggleSubtitle()
+            subtitleOn = on
+            showOsd(
+                if (on) getString(R.string.player_subtitle_on) else getString(R.string.player_subtitle_off),
+                currentTimeLabel(),
+                1800
+            )
+            return
+        }
+
+        val exo = player ?: return
+        val hasText = exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
+        if (!hasText && subtitleFile == null) {
+            showOsd(getString(R.string.player_subtitle_none), currentTimeLabel(), 1800)
+            return
+        }
+        subtitleOn = !subtitleOn
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitleOn)
+            .build()
+        showOsd(
+            if (subtitleOn) getString(R.string.player_subtitle_on)
+            else getString(R.string.player_subtitle_off),
+            currentTimeLabel(),
+            1800
+        )
+    }
+
     /** 按住不放时逐步加长步长，避免 20 分钟的视频要按上百次 */
     private fun seekStep(repeatCount: Int): Long = when {
         repeatCount >= 8 -> 60_000L
@@ -572,10 +798,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun seekBy(deltaMs: Long) {
-        val exo = player ?: return
-        val duration = exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val target = (exo.currentPosition + deltaMs).coerceIn(0L, duration)
-        exo.seekTo(target)
+        val duration = durationNow().takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = (positionNow() + deltaMs).coerceIn(0L, duration)
+        val engine = vlc
+        if (engine != null) engine.seekTo(target) else player?.seekTo(target)
         // 快进后立刻刷新进度，避免退出时存的是旧位置
         savedPosition = target
         val action = if (deltaMs >= 0) {
@@ -589,6 +815,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun changeSpeed(direction: Int) {
         speedIndex = (speedIndex + direction).coerceIn(0, SPEEDS.size - 1)
         player?.setPlaybackSpeed(speed)
+        vlc?.speed = speed
         updateSpeedBadge()
         val action = if (speed < 1f) {
             getString(R.string.player_osd_slow, formatSpeed(speed))
@@ -610,9 +837,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun currentTimeLabel(): String {
-        val exo = player
-        val position = exo?.currentPosition ?: savedPosition
-        val duration = exo?.duration?.takeIf { it > 0L } ?: item?.durationMs ?: 0L
+        val position = positionNow()
+        val duration = durationNow()
         return if (duration > 0L) {
             "${Formats.clock(position)} / ${Formats.clock(duration)}"
         } else {

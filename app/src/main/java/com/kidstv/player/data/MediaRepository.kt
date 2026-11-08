@@ -25,6 +25,13 @@ class MediaRepository(
     /** 首页「继续观看」：最近播放且没看完的一条，没有就是 null */
     fun observeResume(): Flow<ResumeItem?> = mediaDao.observeResume()
 
+    /** 播放历史页：最近 N 条，含已看完的 */
+    fun observeHistory(limit: Int = HISTORY_LIMIT): Flow<List<ResumeItem>> =
+        mediaDao.observeHistory(limit)
+
+    /** 从历史里删一条（只清这条的进度与播放时间，不动文件） */
+    suspend fun clearHistory(id: Long) = mediaDao.clearHistory(id)
+
     fun observeEpisodes(collectionId: Long): Flow<List<MediaItemEntity>> =
         mediaDao.observeByCollection(collectionId)
 
@@ -277,4 +284,9 @@ class MediaRepository(
     }
 
     suspend fun config(): WatchConfig = settings.config()
+
+    companion object {
+        /** 历史页最多显示多少条：够孩子回顾一周，又不至于让列表滚到天边 */
+        const val HISTORY_LIMIT = 40
+    }
 }

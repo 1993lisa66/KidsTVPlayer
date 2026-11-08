@@ -77,7 +77,7 @@ class ParentSettingsActivity : AppCompatActivity() {
 
     private val fieldOrder: List<View>
         get() = listOf(
-            binding.rowSession, binding.rowDaily, binding.rowExtra,
+            binding.rowSession, binding.rowExtra,
             binding.rowCooldown, binding.rowDifficulty,
             binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
             binding.btnImportKey, binding.btnReset
@@ -108,11 +108,6 @@ class ParentSettingsActivity : AppCompatActivity() {
             ) { "$it 分钟" }
 
             bindNumberRow(
-                binding.rowDaily, getString(R.string.parent_daily),
-                DAILY_OPTIONS, if (config.dailyEnabled) config.dailyMinutes else 0
-            ) { if (it == 0) "不限制" else "$it 分钟" }
-
-            bindNumberRow(
                 binding.rowExtra, getString(R.string.parent_extra),
                 EXTRA_OPTIONS, config.extraMinutes
             ) { if (it == 0) "同本轮" else "+$it 分钟" }
@@ -128,7 +123,6 @@ class ParentSettingsActivity : AppCompatActivity() {
             ) { difficultyLabel(it) }
 
             binding.rowSession.onValueChanged = { persistRows() }
-            binding.rowDaily.onValueChanged = { persistRows() }
             binding.rowExtra.onValueChanged = { persistRows() }
             binding.rowCooldown.onValueChanged = { persistRows() }
             binding.rowDifficulty.onValueChanged = { persistRows() }
@@ -171,12 +165,8 @@ class ParentSettingsActivity : AppCompatActivity() {
     private fun persistRows() {
         lifecycleScope.launch {
             val settings = ServiceLocator.settings
-            val old = settings.config()
-            val daily = rowValue(binding.rowDaily)
             val updated = WatchConfig(
                 sessionMinutes = rowValue(binding.rowSession).coerceIn(1, 240),
-                dailyMinutes = if (daily <= 0) old.dailyMinutes else daily.coerceIn(1, 480),
-                dailyEnabled = daily > 0,
                 cooldownSec = rowValue(binding.rowCooldown).coerceIn(0, 600),
                 difficulty = rowValue(binding.rowDifficulty).coerceIn(1, 3),
                 extraMinutes = rowValue(binding.rowExtra).coerceIn(0, 120)
@@ -194,21 +184,13 @@ class ParentSettingsActivity : AppCompatActivity() {
         else -> "中等"
     }
 
-    /** 今日已看 / 本轮已看，家长据此判断孩子还剩多少时间 */
+    /** 今日已看只做统计（不再有每日上限），本轮已看决定下一次熄屏 */
     private fun refreshUsage() {
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
             val counters = ServiceLocator.settings.counters()
-            val dailyLimit = config.dailyMinutes + counters.dailyBonusMinutes
             binding.usageValue.text = buildString {
-                if (config.dailyEnabled) {
-                    append("今日已看 ${counters.dailyTotalSec / 60} / $dailyLimit 分钟")
-                    if (counters.dailyBonusMinutes > 0) {
-                        append("（豁免 +${counters.dailyBonusMinutes} 分钟）")
-                    }
-                } else {
-                    append("今日已看 ${counters.dailyTotalSec / 60} 分钟（未开启每日上限）")
-                }
+                append("今日已看 ${counters.dailyTotalSec / 60} 分钟（仅统计，不限制）")
                 append("\n本轮已看 ${counters.accumulatedSec / 60} / ${config.sessionMinutes} 分钟")
             }
         }
@@ -250,7 +232,6 @@ class ParentSettingsActivity : AppCompatActivity() {
                 counters.copy(
                     accumulatedSec = 0L,
                     dailyTotalSec = 0L,
-                    dailyBonusMinutes = 0,
                     dayKey = settings.todayKey()
                 )
             )
@@ -322,8 +303,6 @@ class ParentSettingsActivity : AppCompatActivity() {
     companion object {
         private val SESSION_OPTIONS = listOf(15, 20, 30, 45, 60, 90)
 
-        /** 0 表示不限制 */
-        private val DAILY_OPTIONS = listOf(0, 60, 90, 120, 150, 180, 240)
         private val EXTRA_OPTIONS = listOf(0, 10, 15, 20, 30)
         private val COOLDOWN_OPTIONS = listOf(0, 10, 30, 60)
         private val DIFFICULTY_OPTIONS = listOf(1, 2, 3)

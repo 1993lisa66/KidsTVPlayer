@@ -119,7 +119,7 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 |---|---|
 | 地址 | 家长设置页顶部直接显示 `http://<电视IP>:8900`，端口从 8900 起自动占位 |
 | 访问码 | 首次启动生成 4~6 位数字，显示在电视设置页；网页端首次输入后记住 |
-| 可改 | 观看时长 / 每日上限 / 冷却 / 难度 / 额外时长、TMDB Key 与代理、家长 PIN、媒体目录、每个合集的分类、Alist 地址与账号 |
+| 可改 | 单轮时长 / 冷却 / 难度 / 答对奖励、TMDB Key 与代理、家长 PIN、媒体目录、每个合集的分类、Alist 地址与账号 |
 | 可点 | 重新扫描、刮削未完成、清空封面重刮、重新分类、重置今日计时、更换访问码、校验 TMDB Key、浏览 Alist 目录 |
 | 文件管理 | 卡片里只有入口；点「浏览目录 ↗」新开一个标签页，进入独立的文件管理页（见下节） |
 | 状态 | 扫描进度、刮削进度、今日/本轮用量、全部合集与集数 |
@@ -156,7 +156,7 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 | Alist 网盘 | OK | 目录进下一层；视频直接播放 |
 | Alist 网盘 | 返回键 | 回上一层；在最上层时退出 |
 | Alist 网盘 | MENU | 直接回到起始目录 |
-| 家长设置 | ← / → | 直接切换该行的档位（单次时长 / 每日上限 / 冷却 / 难度），立即生效并落盘 |
+| 家长设置 | ← / → | 直接切换该行的档位（单轮时长 / 答对奖励 / 冷却 / 难度），立即生效并落盘 |
 | 家长设置 | ↑ / ↓ | 在 5 个档位行与 5 个操作按钮之间移动 |
 | PIN 面板 | 方向键 + OK | 3×4 屏幕键盘（1–9 / 删除 / 0 / 确定），物理数字键同样可用 |
 | 合集页 | 上 / 下 | 在按钮行与列表之间切换 |
@@ -204,10 +204,12 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 |---|---|---|
 | 单次观看时长 | 30 分钟 | 累计播放满 30 分钟 → 停播 + 全屏休息插画 |
 | 继续观看 | 长按 OK | 插画页**长按 OK** → 弹「家长验证」→ 答对一道题 → `accumulated` 归零，再获得完整 30 分钟，并从停下的位置续播 |
-| 每日总时长上限 | 90 分钟 | 达到后**当日锁定**，长按 OK 无效（不出题），次日 0 点自动解除 |
+| 重新计时 | 冷启动 | **每次打开 App（进程新建）本轮清零**；按 Home 回桌面再切回来不重置，避免一按 Home 就白拿一轮 |
 | 出题冷却 | 0 秒 | 熄屏后多久才允许长按 OK 出题；冷却中长按静默忽略 |
 | 算术难度 | 2（中等） | 1 简单（10 以内加减）/ 2 中等（百以内加减、乘法表）/ 3 困难（两位数、乘除） |
 | 家长密码 | 0000 | 4 位数字，用遥控器屏幕键盘或网页端输入 |
+
+**每日总时长上限已取消**：`dailyTotalSec` 仍在累加，但只用于「今天看了多久」的统计（家长设置页底部、网页端状态卡），不参与任何锁定判定，也不会因此拉遮罩。
 
 **休息页上不写任何字**（只有猫咪插画轮播，右上角也不放按钮）：要继续看就长按 OK，进家长设置就长按 MENU。之所以这么设计，是因为这台电视的遥控器连 0-9 都没有，早期版本「冷却一结束就自动把算术题贴到屏幕上」的结果是小孩只看到一块永远答不出来的挡屏。
 
@@ -262,9 +264,14 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 
 关键词兜底的打分规则（仅无目录依据时生效）：标题命中权重 ×3，分集标题与 TMDB 简介各自封顶（分集最多 4 次、简介最多 2 次）。之所以要分开加权，是因为同一句副歌会在十几条分集标题里重复，而 TMDB 有时会匹配错片、简介整段跑偏——早期版本三者同权时，「恐龍兒歌 霸王龍卡通動畫」被判成睡前故事、「九九乘法兒歌」被判成儿歌童谣。
 
-**防绕过**：只统计真正播放的时间（暂停/遮罩/后台不计）；计数每 15 秒落盘，杀进程、拔电重启都不会白拿时长；改系统时间无效（墙钟回拨不增加时长）；当日锁定时重启电视也会在开机广播里重新拉起遮罩；Home 键逃逸后 2 秒内被 Watchdog 顶回黑屏。
+**防绕过**：只统计真正播放的时间（暂停/遮罩/后台不计）；计数每 15 秒落盘，杀进程、拔电重启都不会白拿时长；改系统时间无效（墙钟回拨不增加时长）；Home 键逃逸后 2 秒内被 Watchdog 顶回黑屏。
 
-## 七、继续观看
+> 冷启动清零是在 `KidsTvApp.onCreate` 里**同步**做的：播放页一起来就会拉起计时服务，
+> 服务读计数器，异步清会和它抢，表现为「刚打开就只剩几分钟」。
+
+## 七、继续观看与播放历史
+
+### 7.1 首页第一张卡
 
 海报墙的**第一张卡**就是「继续观看」，指向**最近播放、看过一点、但还没看完**的那一条（`lastPlayedAt` 倒序 + 进度 5 秒以上 + 未过 95%）。按 OK 直接回到上次停下的位置。
 
@@ -277,6 +284,21 @@ bash scripts/adb-install.sh 192.168.1.50 --uninstall
 
 实现上它和合集共用一个 `CollectionAdapter`（`ListAdapter<HomeItem>`，两种 viewType），所以首焦点兜底（position 0 attach 时接管）对两者都成立，不需要为续播卡单独写一套焦点逻辑。
 
+### 7.2 播放历史页（顶栏「历史」）
+
+只有一张续播卡等于「只记得最近一部片子」：看完两集汪汪队再去看别的，之前那部就再也找不回来。所以顶栏加了「历史」入口，进独立页面看**最近 40 条**：
+
+| 键 | 行为 |
+|---|---|
+| 上下 | 在列表里移动焦点（首焦点自动落在第一条） |
+| OK | 从上次停下的位置继续播放（已看完的从头播） |
+| 长按 OK | 弹确认层，删掉这条记录（只清 `positionMs` 与 `lastPlayedAt`，**不动 U 盘文件**） |
+| 返回 | 回海报墙 |
+
+列表行显示：封面（带进度条）、标题、`剧名 · S01E05`、`12:34 / 24:10`（看完的显示「已看完 · 下次从头播放」并盖角标）、`今天 19:20` / `昨天 07:05` / `3 天前`。
+
+和续播卡的关键差别是**不过滤已看完的**：历史要回答「我看过什么」，一集看完了也该留痕。
+
 ## 八、代码结构
 
 ```
@@ -285,7 +307,7 @@ app/src/main/java/com/kidstv/player/
 ├── core/ServiceLocator.kt       轻量依赖容器（懒加载，省内存）
 ├── data/
 │   ├── db/                      Room：collection / media_item + DAO
-│   ├── MediaRepository.kt       媒体库唯一入口
+│   ├── MediaRepository.kt       媒体库唯一入口（含播放历史查询）
 │   ├── SettingsStore.kt         DataStore：时长配置 / PIN / TMDB / Alist / 计数器
 │   └── alist/AlistClient.kt     Alist v3 REST：登录 / 列目录 / 取带 sign 直链
 ├── scan/
@@ -294,7 +316,7 @@ app/src/main/java/com/kidstv/player/
 │   ├── FilenameParser.kt        片名 / 年份 / SxxExx 解析
 │   ├── UsbScanner.kt            扫描 + 目录封面导入 + MediaExtractor 探测编码 + 入库
 │   ├── MountReceiver.kt         插拔监听
-│   └── BootReceiver.kt          开机自启（当日锁定则直接黑屏）
+│   └── BootReceiver.kt          开机广播：跨天滚动 + 清零本轮（不再拉遮罩）
 ├── scrape/
 │   ├── NfoParser.kt             Kodi NFO + 本地封面
 │   ├── TmdbClient.kt            OkHttp + JSON，支持代理
@@ -304,28 +326,35 @@ app/src/main/java/com/kidstv/player/
 ├── web/
 │   ├── LanServer.kt             纯 ServerSocket 手写 HTTP/1.1 局域网控制台（无新依赖）
 │   └── FileManager.kt           网页端文件管理：沙箱校验 + 列目录/上传/改名/移动/删除
+├── player/VlcEngine.kt          libVLC 兜底内核（ExoPlayer 硬解失败时接管）
 ├── watch/
-│   ├── WatchController.kt       双闸门状态机
+│   ├── WatchController.kt       单闸门状态机（只有本轮，每日只统计）
 │   ├── WatchTimerService.kt     前台计时 + Watchdog
 │   ├── MathChallengeGenerator.kt 算算术题（家长验证用）
-│   └── RestReason.kt
+│   └── RestReason.kt            熄屏原因（目前只有 SESSION）
 ├── ui/
 │   ├── MainActivity.kt          海报墙 + 分类筛选条 + 标题栏入口
 │   ├── EpisodesActivity.kt      合集详情 + 列表/卡片双样式 + 封面设置
 │   ├── EpisodeAdapter.kt        列表样式
 │   ├── EpisodeCardAdapter.kt    卡片样式（16:9 缩略图）
 │   ├── CollectionAdapter.kt     海报墙卡片（16:9 缩略图）
-│   ├── PlayerActivity.kt        Media3 播放 + 快进快退 + 倍速 + 进度记忆 + 自动连播
-│   ├── RestOverlayActivity.kt   休息插画轮播，长按 OK 才出题 / 每日锁定
+│   ├── PlayerActivity.kt        双内核（Exo 主 + libVLC 兜底）+ 字幕 + 快进倍速 + 进度 + 连播
+│   ├── RestOverlayActivity.kt   休息插画轮播，长按 OK 才出题（每日锁定已取消）
 │   ├── MathChallengeDialog.kt   家长验证面板：算术题 + 3×4 屏幕数字键盘
 │   ├── ParentSettingsActivity.kt家长设置（PIN 门禁 + 左右键档位）
+│   ├── HistoryActivity.kt       播放历史（最近 40 条，OK 续播 / 长按删）
+│   ├── HistoryAdapter.kt        历史列表行
 │   ├── AlistBrowserActivity.kt  网盘目录浏览 + 点播（不写库）
 │   ├── AlistEntryAdapter.kt     网盘条目列表
 │   ├── SelectRow.kt             自定义档位行（◀ 值 ▶，按键自己接管）
 │   ├── PinDialog.kt             3×4 屏幕数字键盘 PIN 面板
 │   ├── NumberInputDialog.kt     （已删除，数值改由网页端输入）
 │   └── widget/RoundedTopImageView.kt  只圆上面两个角的海报 ImageView（clipPath）
-└── util/                        时间格式化、网格间距、文件名自然序（NaturalOrder）
+└── util/
+    ├── NaturalOrder.kt          文件名自然序（第2集排在 第10集 前面）
+    ├── SeriesNaming.kt          剧名 / 季号解析
+    ├── SubtitleFinder.kt        找同名字幕（srt/ass/vtt + zh/chs 变体）
+    └── Formats.kt               时间格式化等小工具
 
 app/src/main/assets/web/index.html    局域网控制台（单文件，深色移动端布局）
 app/src/main/assets/web/files.html    独立文件管理页（浏览/上传/新建/改名/移动/删除/重扫）
@@ -731,3 +760,66 @@ media id 是「路径 + 大小 + 修改时间」的哈希，目录一挪 id 全�
 **配合分季目录**：在 `动画卡通` 下上传一个 `汪汪队立大功` 文件夹，里面是 `第1季/…` `第2季/…`，落地就是第十二轮约定的三级结构，扫完直接折叠成一张卡，不用再手工搬目录。
 
 **状态**：代码完成并编译通过（`1.10.0 / versionCode 22`），按要求本轮未做真机验证。
+
+### 第十四轮迭代（双内核播放器 / 字幕 / 计时简化 / 播放历史）
+
+**背景**：三个问题一起提的 —— 有些片子播不了、没有字幕；每天总限时想改成"每次打开重新计时"；播放历史只记得一条。三条都做了。
+
+#### 1. 双内核：ExoPlayer 主 + libVLC 兜底
+
+先分清「播不了」的三类原因，才知道该补哪一层：
+
+| 现象 | 根因 | 谁能解 |
+|---|---|---|
+| 有画面没声音 / AudioSink 报错 | 音轨是 AC3 / EAC3 / DTS，电视 MediaCodec 不支持 | 音频软解 |
+| 黑屏 / `DECODER_INIT_FAILED` | RMVB、WMV、VP6、HEVC 10bit、AV1 —— 硬解不支持，而 ExoPlayer **没有视频软解** | 只有软解内核 |
+| `IO_UNSPECIFIED`、探测不出时长 | 压制参数异常，ExoPlayer 容器解析太严格 | 软解内核容错更强 |
+
+选型对比（供以后换方案时参考）：
+
+| 方案 | 体积增量 | 结论 |
+|---|---|---|
+| Media3 + FFmpeg 音频扩展 | +7MB | 能解 AC3/DTS 与字幕，**但视频仍无软解**；官方 `media3-decoder-ffmpeg` 从未发布到 Maven，必须自己用 NDK 编 FFmpeg，或者依赖第三方的 `nextlib-media3ext`（要求 media3 ≥ 1.7.1） |
+| libVLC 全换 | +22MB | 全格式，但连 1080p 也可能走软解，功耗与流畅度都不如硬解 |
+| **Exo + libVLC 兜底（本轮选的）** | +22MB | 能硬解的一律硬解；Exo 报错才切 VLC 同位置重播 |
+| GSYVideoPlayer | +20MB | 内核是停更的 ijkplayer，本质同 libVLC 但维护更差，不选 |
+
+实现：
+
+- `player/VlcEngine.kt`：LibVLC + `VLCVideoLayout`，`attachViews(layout, null, true, false)`（第三个参数为 true 才会挂字幕 surface）；`--no-drop-late-frames --no-skip-frames` 保证软解时不跳时间轴；`--audio-time-stretch` 让倍速不变调
+- 起播位置在 `Playing` 事件里 seek：VLC 在首帧之前 `setTime` 常被丢弃
+- `PlayerActivity`：`onPlayerError` 里若文件存在且本集还没兜过底 → `startVlc(lastUri, 当前进度)`，OSD 提示「已切换到兼容播放」；**换集时重置 `fellBack`**（上一集播不了不代表这一集也不行）；文件不存在（`ERROR_CODE_IO_FILE_NOT_FOUND`）不浪费一次尝试
+- 两套内核统一成 `positionNow() / durationNow() / isPlayingNow() / isEndedNow()`，进度保存、连播、休息联动、倍速、快进全部只认这四个方法
+- `AndroidManifest` 加 `extractNativeLibs="true"`：libvlc.so 必须解压后才能被 dlopen
+
+体积：APK 4.1MB → **24MB**（libvlc.so 未压缩 39.9MB / 压缩后 19.4MB），安装后额外占约 40MB。1.5GB 内存的机器上软解 1080p 可用，**4K 走 VLC 会卡**（这也是不让它当主力的原因）。
+
+#### 2. 字幕
+
+- `util/SubtitleFinder.kt`：按文件名找同目录字幕，认 `srt / ass / ssa / vtt / smi / sub`，也翻 `Subs/`、`字幕/` 子目录；排序 = 同名优先 → 含 zh/chs/中字/简中 → ASS/SSA 优先于 SRT
+- Exo：`MediaItem.SubtitleConfiguration` 显式挂外挂字幕（`setSelectionFlags(SELECTION_FLAG_DEFAULT)` 默认选中），同时 `setPreferredTextLanguage("zh") + setSelectUndeterminedTextLanguage(true)` 让内嵌中字自动选中
+- VLC：`addSlave(IMedia.Slave.Type.Subtitle, uri, true)`（`media.addOption(":sub-file=")` 对远端 uri 无效，所以统一用 addSlave）
+- 遥控器：**长按 MENU 切字幕开关**（短按 MENU 仍是按键说明）；没有字幕轨时提示「这个视频没有字幕」
+
+#### 3. 计时：取消每日总限时 + 冷启动重置
+
+- `WatchController` 从「双闸门」降级为**单闸门**：只保留本轮 `accumulatedSec >= sessionSec`，触发后长按 OK 答题，答对再给一整轮
+- `dailyTotalSec` 仍在累加，但只做统计（家长页与网页端显示「今日已看 X 分钟」），不触发任何锁定
+- `RestReason` 删掉 `DAILY_LIMIT`；`BootReceiver` 不再开机拉遮罩，只做跨天滚动 + 清零
+- 家长设置与网页端删掉「每日上限」输入与「启用每日上限」开关，`WatchConfig` / `Counters` 里的 `dailyMinutes` / `dailyEnabled` / `dailyBonusMinutes` 一并删除（DataStore 旧 key 不再读取，留着自己过期，不需要迁移）
+- **冷启动重置**在 `KidsTvApp.onCreate` 里同步执行：`runBlocking { rolloverIfNeeded(); resetSessionOnLaunch() }`。必须同步 —— 播放页一起来就拉起 `WatchTimerService`，服务会立刻读计数器，异步清会读到上次的累计（表现为"刚打开就只剩几分钟"）
+
+#### 4. 播放历史页
+
+- `media_item` 已有 `lastPlayedAt`，新增 `observeHistory(limit)`（**不过滤已看完**，与 `observeResume` 的差别就在这里）和 `clearHistory(id)`
+- `HistoryActivity` + `HistoryAdapter` + `item_history.xml`：最近 40 条，封面带进度条、`剧名 · S01E05`、`12:34 / 24:10`、`今天 19:20 / 昨天 / 3 天前`；已看完的盖「已看完」角标
+- 首页顶栏新增「历史」按钮（刷新 / 历史 / 网盘 / 家长），焦点上沿判定一并补上
+- OK 续播、**长按 OK 删除单条**（确认弹层写清"只清记录，不删文件"）
+
+#### 待真机验证（电视 ADB 网络调试未开启，本轮未装机）
+
+- [ ] 之前必然报错的汪汪队第 2 季 4K → 是否自动切 VLC 并出画面
+- [ ] 外挂 `001_第001集.srt` 是否自动加载；长按 MENU 能否开关
+- [ ] 冷启动后本轮计时是否为 0；按 Home 再回来是否保持不变
+- [ ] 满一轮 → 遮罩 → 长按 OK 答题 → 是否再给一轮且从原位置续播
+- [ ] 历史页列出的条数、进度、相对时间是否正确；长按删除后是否立刻消失

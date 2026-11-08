@@ -18,11 +18,15 @@ import java.time.format.DateTimeFormatter
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kids_tv_settings")
 
-/** 家长可配的观看时长策略 */
+/**
+ * 家长可配的观看时长策略。
+ *
+ * 只有「单次时长」这一道闸门：到点出题，答对再给一轮。
+ * 每日总时长不再限制（只做统计，家长在网页端能看到今天看了多久），
+ * 每次冷启动重新计时。
+ */
 data class WatchConfig(
     val sessionMinutes: Int = 30,
-    val dailyMinutes: Int = 90,
-    val dailyEnabled: Boolean = true,
     val cooldownSec: Int = 0,
     /** 1 简单 / 2 中等 / 3 困难 */
     val difficulty: Int = 2,
@@ -30,17 +34,15 @@ data class WatchConfig(
     val extraMinutes: Int = 0
 ) {
     val sessionSec: Long get() = sessionMinutes.coerceAtLeast(1) * 60L
-    val dailySec: Long get() = dailyMinutes.coerceAtLeast(1) * 60L
     val rewardSec: Long
         get() = (if (extraMinutes > 0) extraMinutes else sessionMinutes).coerceAtLeast(1) * 60L
 }
 
-/** 双闸门计数器 */
+/** 计时计数器。accumulated 是本轮已看，dailyTotal 只用于「今天看了多久」的统计。 */
 data class Counters(
     val accumulatedSec: Long = 0L,
     val dailyTotalSec: Long = 0L,
-    val dayKey: String = "",
-    val dailyBonusMinutes: Int = 0
+    val dayKey: String = ""
 )
 
 data class TmdbConfig(
@@ -79,8 +81,6 @@ class SettingsStore(private val context: Context) {
     val configFlow: Flow<WatchConfig> = context.dataStore.data.map { p ->
         WatchConfig(
             sessionMinutes = p[SESSION_MIN] ?: 30,
-            dailyMinutes = p[DAILY_MIN] ?: 90,
-            dailyEnabled = p[DAILY_ENABLED] ?: true,
             cooldownSec = p[COOLDOWN] ?: 0,
             difficulty = p[DIFFICULTY] ?: 2,
             extraMinutes = p[EXTRA_MIN] ?: 0
@@ -131,8 +131,6 @@ class SettingsStore(private val context: Context) {
     suspend fun saveConfig(config: WatchConfig) {
         context.dataStore.edit { p ->
             p[SESSION_MIN] = config.sessionMinutes.coerceIn(1, 240)
-            p[DAILY_MIN] = config.dailyMinutes.coerceIn(1, 480)
-            p[DAILY_ENABLED] = config.dailyEnabled
             p[COOLDOWN] = config.cooldownSec.coerceIn(0, 600)
             p[DIFFICULTY] = config.difficulty.coerceIn(1, 3)
             p[EXTRA_MIN] = config.extraMinutes.coerceIn(0, 120)
@@ -207,8 +205,7 @@ class SettingsStore(private val context: Context) {
         return Counters(
             accumulatedSec = p[ACC_SEC] ?: 0L,
             dailyTotalSec = p[DAILY_SEC] ?: 0L,
-            dayKey = p[DAY_KEY] ?: "",
-            dailyBonusMinutes = p[DAILY_BONUS] ?: 0
+            dayKey = p[DAY_KEY] ?: ""
         )
     }
 
@@ -217,20 +214,30 @@ class SettingsStore(private val context: Context) {
             p[ACC_SEC] = counters.accumulatedSec
             p[DAILY_SEC] = counters.dailyTotalSec
             p[DAY_KEY] = counters.dayKey
-            p[DAILY_BONUS] = counters.dailyBonusMinutes
         }
     }
 
-    /** 跨天把今日累计清零（保留本轮累计，避免重启就白拿一轮） */
+    /** 跨天把今日统计清零（本轮累计不动，避免半夜零点凭空多一轮） */
     suspend fun rolloverIfNeeded(): Counters {
         val today = todayKey()
         val c = counters()
         if (c.dayKey != today) {
-            val fixed = c.copy(dayKey = today, dailyTotalSec = 0L, dailyBonusMinutes = 0)
+            val fixed = c.copy(dayKey = today, dailyTotalSec = 0L)
             saveCounters(fixed)
             return fixed
         }
         return c
+    }
+
+    /**
+     * 冷启动重开一轮。
+     *
+     * 家长要的是「每次打开 App 都重新计时」：进程新建（点图标 / 开机后第一次打开）时
+     * 把本轮累计清零；按 Home 回桌面再切回来不算（否则按一下 Home 就能重置）。
+     */
+    suspend fun resetSessionOnLaunch() {
+        val c = counters()
+        if (c.accumulatedSec != 0L) saveCounters(c.copy(accumulatedSec = 0L))
     }
 
     suspend fun resetSession() {
@@ -246,8 +253,6 @@ class SettingsStore(private val context: Context) {
 
         private val ROOTS = stringSetPreferencesKey("media_roots")
         private val SESSION_MIN = intPreferencesKey("session_minutes")
-        private val DAILY_MIN = intPreferencesKey("daily_minutes")
-        private val DAILY_ENABLED = booleanPreferencesKey("daily_enabled")
         private val COOLDOWN = intPreferencesKey("cooldown_sec")
         private val DIFFICULTY = intPreferencesKey("difficulty")
         private val EXTRA_MIN = intPreferencesKey("extra_minutes")
@@ -266,6 +271,5 @@ class SettingsStore(private val context: Context) {
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
-        private val DAILY_BONUS = intPreferencesKey("daily_bonus_minutes")
     }
 }

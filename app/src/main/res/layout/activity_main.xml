@@ -101,6 +101,18 @@
                 android:textAllCaps="false" />
 
             <Button
+                android:id="@+id/btn_history"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:drawableStart="@drawable/ic_history"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="@string/main_history"
+                android:textAllCaps="false" />
+
+            <Button
                 android:id="@+id/btn_alist"
                 style="@style/WidgetButtonFocus"
                 android:layout_width="wrap_content"

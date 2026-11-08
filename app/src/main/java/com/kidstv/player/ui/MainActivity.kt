@@ -107,6 +107,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnAlist.setOnClickListener {
             startActivity(Intent(this, AlistBrowserActivity::class.java))
         }
+        // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
+        binding.btnHistory.setOnClickListener {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        }
         binding.btnOpenAlist.setOnClickListener {
             startActivity(Intent(this, AlistBrowserActivity::class.java))
         }
@@ -224,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
                     if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnParent.hasFocus()
+                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
                     ) {
                         return true
                     }
@@ -232,7 +236,7 @@ class MainActivity : AppCompatActivity() {
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (chips.any { it.hasFocus() } || binding.btnRefresh.hasFocus() ||
-                        binding.btnAlist.hasFocus() || binding.btnParent.hasFocus()
+                        binding.btnAlist.hasFocus() || binding.btnHistory.hasFocus() || binding.btnParent.hasFocus()
                     ) {
                         if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
                             // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
@@ -556,19 +560,22 @@ class MainActivity : AppCompatActivity() {
         ServiceLocator.scanner.scanAsync()
     }
 
-    /** 冷启动即检查每日上限：昨天用超了今天照常，今天用超了直接黑屏 */
+    /**
+     * 回到首页时若仍处于休息状态，把遮罩顶回来。
+     *
+     * 以前这里还校验「每日上限」，现在只剩单次时长那一道闸门，冷启动已由
+     * [com.kidstv.player.KidsTvApp] 把本轮清零，所以这里只负责"按 Home 逃不掉"。
+     */
     private fun checkLockOnLaunch() {
         lifecycleScope.launch {
             val settings = ServiceLocator.settings
             val counters = settings.rolloverIfNeeded()
-            val config = settings.config()
-            WatchController.applyConfig(config, counters)
+            WatchController.applyConfig(settings.config(), counters)
 
-            val limitSec = config.dailySec + counters.dailyBonusMinutes * 60L
-            if (config.dailyEnabled && counters.dailyTotalSec >= limitSec) {
+            WatchController.state.value.restReason?.let { reason ->
                 startActivity(
                     Intent(this@MainActivity, RestOverlayActivity::class.java)
-                        .putExtra(RestOverlayActivity.EXTRA_REASON, RestReason.DAILY_LIMIT.name)
+                        .putExtra(RestOverlayActivity.EXTRA_REASON, reason.name)
                 )
             }
         }

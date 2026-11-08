@@ -248,8 +248,6 @@ class LanServer(
                 "config",
                 JSONObject()
                     .put("sessionMinutes", config.sessionMinutes)
-                    .put("dailyMinutes", config.dailyMinutes)
-                    .put("dailyEnabled", config.dailyEnabled)
                     .put("cooldownSec", config.cooldownSec)
                     .put("difficulty", config.difficulty)
                     .put("extraMinutes", config.extraMinutes)
@@ -257,9 +255,9 @@ class LanServer(
             .put(
                 "counters",
                 JSONObject()
+                    // 今日已看只做统计，不参与任何锁定
                     .put("dailyMin", counters.dailyTotalSec / 60)
                     .put("sessionMin", counters.accumulatedSec / 60)
-                    .put("bonusMin", counters.dailyBonusMinutes)
                     .put("dayKey", counters.dayKey)
             )
             .put("scan", scanJson)
@@ -302,8 +300,6 @@ class LanServer(
         val old = settings.config()
         val updated = WatchConfig(
             sessionMinutes = form.intOr("sessionMinutes", old.sessionMinutes),
-            dailyMinutes = form.intOr("dailyMinutes", old.dailyMinutes),
-            dailyEnabled = form.boolOr("dailyEnabled", old.dailyEnabled),
             cooldownSec = form.intOr("cooldownSec", old.cooldownSec),
             difficulty = form.intOr("difficulty", old.difficulty),
             extraMinutes = form.intOr("extraMinutes", old.extraMinutes)
@@ -460,7 +456,6 @@ class LanServer(
                     counters.copy(
                         accumulatedSec = 0L,
                         dailyTotalSec = 0L,
-                        dailyBonusMinutes = 0,
                         dayKey = settings.todayKey()
                     )
                 )

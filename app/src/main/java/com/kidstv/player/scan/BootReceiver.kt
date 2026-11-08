@@ -4,16 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.kidstv.player.core.ServiceLocator
-import com.kidstv.player.ui.RestOverlayActivity
-import com.kidstv.player.watch.RestReason
-import com.kidstv.player.watch.WatchTimerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 开机自启：若当日额度已用尽，直接拉起黑屏遮罩。
- * 目的：防止"重启电视"绕过每日上限。
+ * 开机广播。
+ *
+ * 每日总限时取消后，开机不再需要"检查额度、拉遮罩"这套逻辑；
+ * 这里只做两件幂等的小事：跨天滚动今日统计、把本轮计时清零
+ * （开机后第一次打开 App 本来就该是全新一轮）。
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -24,21 +24,10 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val settings = ServiceLocator.settings
-                val counters = settings.rolloverIfNeeded()
-                val config = settings.config()
-                val limitSec = config.dailySec + counters.dailyBonusMinutes * 60L
-
-                if (config.dailyEnabled && counters.dailyTotalSec >= limitSec) {
-                    // 同时拉起计时服务，保证 Watchdog 能把遮罩顶回前台
-                    WatchTimerService.start(context)
-                    context.startActivity(
-                        Intent(context, RestOverlayActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            .putExtra(RestOverlayActivity.EXTRA_REASON, RestReason.DAILY_LIMIT.name)
-                    )
-                }
+                settings.rolloverIfNeeded()
+                settings.resetSessionOnLaunch()
             } catch (t: Throwable) {
-                // 开机广播失败不影响主流程，下次启动 App 会再次校验
+                // 开机广播失败不影响主流程，下次启动 App 会再次校正
             } finally {
                 pending.finish()
             }

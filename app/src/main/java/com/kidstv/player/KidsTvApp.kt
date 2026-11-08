@@ -23,9 +23,17 @@ class KidsTvApp : Application() {
         // 语音播报引擎：开机欢迎与熄屏提示都走它。异步初始化，不阻塞冷启动。
         com.kidstv.player.util.TtsController.init(this)
 
-        // 启动时修正跨天计数（若上次运行是昨天，今日累计清零）
-        ServiceLocator.appScope.launch(Dispatchers.IO) {
-            runCatching { ServiceLocator.settings.rolloverIfNeeded() }
+        // 冷启动 = 新的一轮计时。
+        //
+        // 这里必须**同步**清：播放页一起来就会 startForegroundService，
+        // WatchTimerService.loadState() 立刻读 counters；异步清会和它抢，读到的是
+        // 上次退出时的累计（表现就是"刚打开就只剩几分钟"）。DataStore 首次初始化
+        // 几十毫秒，放在冷启动里可以接受。
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                ServiceLocator.settings.rolloverIfNeeded()
+                ServiceLocator.settings.resetSessionOnLaunch()
+            }
         }
 
         // Alist 改成「浏览点播」后不再进媒体库，清掉旧版本同步进来的远端条目

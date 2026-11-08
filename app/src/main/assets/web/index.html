@@ -66,6 +66,7 @@
   button.warn { color: var(--warn); }
   button.ghost { background: transparent; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .hint { margin: 12px 0 0; color: var(--muted, #8b93a1); font-size: 13px; line-height: 1.5; }
   .grid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
   .stat { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14px; }
   .stat span:first-child { color: var(--muted); }
@@ -126,30 +127,25 @@
         <input type="number" id="sessionMinutes" min="1" max="240" inputmode="numeric">
       </div>
       <div>
-        <label>每日上限（分钟）</label>
-        <input type="number" id="dailyMinutes" min="1" max="480" inputmode="numeric">
+        <label>答对奖励（分钟，0=同单轮）</label>
+        <input type="number" id="extraMinutes" min="0" max="120" inputmode="numeric">
       </div>
     </div>
     <div class="row">
       <div>
-        <label>答对奖励（分钟，0=同单轮）</label>
-        <input type="number" id="extraMinutes" min="0" max="120" inputmode="numeric">
-      </div>
-      <div>
         <label>答错冷却（秒）</label>
         <input type="number" id="cooldownSec" min="0" max="600" inputmode="numeric">
       </div>
+      <div>
+        <label>题目难度</label>
+        <select id="difficulty">
+          <option value="1">简单（20 以内加减）</option>
+          <option value="2">中等（加减 + 乘法口诀）</option>
+          <option value="3">困难（两位数乘除）</option>
+        </select>
+      </div>
     </div>
-    <label>题目难度</label>
-    <select id="difficulty">
-      <option value="1">简单（20 以内加减）</option>
-      <option value="2">中等（加减 + 乘法口诀）</option>
-      <option value="3">困难（两位数乘除）</option>
-    </select>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
-      <input type="checkbox" id="dailyEnabled" style="width:auto">
-      <span>启用每日总时长上限</span>
-    </label>
+    <p class="hint">已取消每日总时长限制：每次打开 App 重新计时，看满一轮出题，答对再给一轮。「今日已看」只做统计。</p>
     <div class="actions"><button class="primary" onclick="saveConfig()">保存观看时间</button></div>
   </div>
 
@@ -363,18 +359,16 @@ function render(d) {
 
   const c = d.config;
   const ctr = d.counters;
-  const limit = c.dailyEnabled ? c.dailyMinutes + ctr.bonusMin : 0;
-  $('stDaily').textContent = c.dailyEnabled ? `${ctr.dailyMin} / ${limit} 分钟` : `${ctr.dailyMin} 分钟（未限）`;
+  // 每日上限已取消，今日只报统计量
+  $('stDaily').textContent = `${ctr.dailyMin} 分钟（今日累计）`;
   $('stSession').textContent = `${ctr.sessionMin} / ${c.sessionMinutes} 分钟`;
 
   // 表单只在没有聚焦时回填，避免打字被覆盖
   if (!isEditing()) {
     $('sessionMinutes').value = c.sessionMinutes;
-    $('dailyMinutes').value = c.dailyMinutes;
     $('extraMinutes').value = c.extraMinutes;
     $('cooldownSec').value = c.cooldownSec;
     $('difficulty').value = String(c.difficulty);
-    $('dailyEnabled').checked = !!c.dailyEnabled;
     $('tmdbTag').textContent = d.tmdb.configured ? '已配置' : '未配置';
     $('tmdbProxy').value = d.tmdb.proxy || '';
     $('roots').value = (d.roots || []).join('\n');
@@ -558,11 +552,9 @@ function isEditing() {
 async function saveConfig() {
   const form = {
     sessionMinutes: $('sessionMinutes').value || 30,
-    dailyMinutes: $('dailyMinutes').value || 90,
     extraMinutes: $('extraMinutes').value || 0,
     cooldownSec: $('cooldownSec').value || 0,
-    difficulty: $('difficulty').value,
-    dailyEnabled: $('dailyEnabled').checked ? 'true' : 'false'
+    difficulty: $('difficulty').value
   };
   const r = await api('/api/config', form);
   toast(r.ok ? '观看时间已保存' : (r.error || '保存失败'), !r.ok);

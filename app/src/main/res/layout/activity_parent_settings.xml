@@ -82,12 +82,6 @@
             android:layout_height="wrap_content" />
 
         <com.kidstv.player.ui.SelectRow
-            android:id="@+id/row_daily"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp" />
-
-        <com.kidstv.player.ui.SelectRow
             android:id="@+id/row_extra"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

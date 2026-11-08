@@ -14,8 +14,8 @@ android {
         applicationId = "com.kidstv.player"
         minSdk = 26
         targetSdk = 28          // 关键：规避 scoped storage / 前台服务类型等限制
-        versionCode = 22
-        versionName = "1.10.0"
+        versionCode = 23
+        versionName = "1.11.0"
 
         // 目标机 MiTV-ASTP0 为 32 位四核，只打 armeabi-v7a
         ndk { abiFilters += listOf("armeabi-v7a") }
@@ -97,9 +97,13 @@ dependencies {
     // 配置存储
     implementation("androidx.datastore:datastore-preferences:1.0.0")
 
-    // 播放
+    // 播放：ExoPlayer 负责硬解（省电、4K 流畅），libVLC 只做兜底
     implementation("androidx.media3:media3-exoplayer:1.2.1")
     implementation("androidx.media3:media3-ui:1.2.1")
+
+    // 兜底内核：ExoPlayer 硬解不了（RMVB / WMV / HEVC 10bit / 压制异常）时同位置重播。
+    // 82MB 的 aar 里只有 armeabi-v7a 会被打进包（见上面的 abiFilters），实际增量约 22MB。
+    implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // 网络与图片
     implementation("com.squareup.okhttp3:okhttp:4.11.0")
