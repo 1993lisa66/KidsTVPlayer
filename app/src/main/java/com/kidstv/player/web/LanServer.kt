@@ -485,6 +485,18 @@ class LanServer(
                 JSONObject().put("ok", true).put("message", "已重新分类 $changed 个合集")
             }
 
+            /**
+             * 清空网盘条目。
+             *
+             * 换协议（Alist ↔ WebDAV）、换账号、改起始目录之后，库里旧条目的路径
+             * 可能全都不存在了；不清的话海报墙上会留一堆点开就报错的卡片，
+             * 等下一次同步覆盖又要等半天。U 盘条目不受影响。
+             */
+            "purgeRemote" -> {
+                repository.purgeRemoteMedia()
+                JSONObject().put("ok", true).put("message", "已清空网盘条目，下次同步会重新建")
+            }
+
             "resetToday" -> {
                 val counters = settings.counters()
                 settings.saveCounters(

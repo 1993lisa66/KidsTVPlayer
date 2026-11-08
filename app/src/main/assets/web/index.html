@@ -221,6 +221,7 @@
       <button onclick="saveSource()">保存配置</button>
       <button onclick="testSource()">测试连接</button>
       <button class="ghost" onclick="browseSource('')">浏览目录</button>
+      <button class="ghost warn" onclick="runAction('purgeRemote')">清空网盘条目</button>
     </div>
     <div id="alistList" style="max-height:280px;overflow:auto;margin-top:10px"></div>
   </div>
@@ -612,6 +613,8 @@ async function saveCategories() {
 
 async function runAction(name) {
   if (name === 'resetToday' && !confirm('确定把今天的计时全部清零吗？')) return;
+  // 换协议 / 换账号后清理失效路径；进度会一起清掉，所以必须确认
+  if (name === 'purgeRemote' && !confirm('清空所有网盘条目？播放进度会一起清掉，U 盘内容不受影响。')) return;
   const r = await api('/api/action', { name });
   toast(r.ok ? (r.message || '已完成') : (r.error || '操作失败'), !r.ok);
   refresh();
