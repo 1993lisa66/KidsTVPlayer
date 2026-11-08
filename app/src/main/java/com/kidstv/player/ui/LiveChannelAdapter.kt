@@ -62,9 +62,10 @@ class LiveChannelAdapter(
     }
 
     private companion object {
+        /** 合并镜像后，一个台固定是一张卡：用「分组 + 台名」做身份，刷新时不会整屏重建 */
         val DIFF = object : DiffUtil.ItemCallback<LiveChannel>() {
             override fun areItemsTheSame(oldItem: LiveChannel, newItem: LiveChannel): Boolean =
-                oldItem.key == newItem.key && oldItem.url == newItem.url
+                oldItem.key == newItem.key
 
             override fun areContentsTheSame(oldItem: LiveChannel, newItem: LiveChannel): Boolean =
                 oldItem == newItem

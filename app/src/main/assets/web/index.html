@@ -228,22 +228,39 @@
 
   <div class="card">
     <h2>直播 <span class="tag" id="liveTag">未配置</span></h2>
-    <div class="muted">只显示你勾选的分组。电视首页「直播」进频道墙，孩子看不到名单之外的台。</div>
-    <label>M3U 订阅地址</label>
-    <input type="text" id="liveUrl" placeholder="http://192.168.5.18:1905/interface.m3u" autocomplete="off">
-    <div class="muted" id="liveHint" style="margin-top:8px"></div>
+    <div class="muted">电视首页点「直播」进频道墙，进去要先输家长 PIN。源里的频道全部展示；同一个台的多个地址会自动合并成一张卡，播放时逐个试。</div>
+    <label>源类型</label>
+    <select id="liveMode" onchange="syncLiveMode()">
+      <option value="url">M3U 订阅地址（电视端自己去拉）</option>
+      <option value="file">导入 m3u 文件（存到电视本地，不依赖外网）</option>
+    </select>
+
+    <div id="liveUrlBox">
+      <label>M3U 订阅地址</label>
+      <input type="text" id="liveUrl" placeholder="http://192.168.5.18:1905/interface.m3u" autocomplete="off">
+      <div class="muted" id="liveHint" style="margin-top:8px"></div>
+    </div>
+
+    <div id="liveFileBox">
+      <label>选择 m3u / m3u8 文件</label>
+      <input type="file" id="liveFile" accept=".m3u,.m3u8,.txt,text/plain"
+             style="width:100%;font-size:13px;color:var(--muted);padding:6px 0">
+      <div class="muted" id="liveFileHint" style="margin-top:8px"></div>
+      <div class="grid-btns" style="margin-top:10px">
+        <button onclick="importLive()">导入文件</button>
+        <button class="ghost warn" onclick="clearLiveFile()">删除已导入</button>
+      </div>
+    </div>
+
     <div class="grid-btns" style="margin-top:10px">
       <button onclick="saveLive()">保存配置</button>
-      <button onclick="testLive()">预览订阅</button>
+      <button class="ghost" onclick="testLive()">预览频道</button>
     </div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
       <input type="checkbox" id="liveEnabled" style="width:auto">
       <span>启用直播</span>
     </label>
-    <div class="muted" id="liveGroups" style="margin-top:8px">点「预览订阅」看看这份源里有多少频道、分了哪些组</div>
-    <div class="muted" style="margin-top:6px">
-      电视上会展示订阅里的全部频道；进入直播页需要先输入家长 PIN。
-    </div>
+    <div class="muted" id="liveGroups" style="margin-top:8px">点「预览频道」看看这份源里有多少台、分了哪些组</div>
   </div>
 
   <div class="card">
@@ -464,32 +481,122 @@ function esc(s) {
 /** 直播卡片：状态 + 表单回填（打字时不覆盖） */
 function renderLive(d) {
   const l = d.live || {};
-  $('liveTag').textContent = l.usable ? '已启用' : (l.url ? '未启用' : '未配置');
-  $('liveHint').textContent = l.url
-    ? '电视上点「直播」要先输家长 PIN，进去后展示订阅里的全部频道'
-    : '填好地址并点「预览订阅」确认能读到频道，再勾选启用';
+  const imported = l.imported || {};
+  const fileMode = (l.mode || 'url') === 'file';
+
+  $('liveTag').textContent = l.usable
+    ? '已启用'
+    : fileMode
+      ? (imported.exists ? '已导入 · 未启用' : '未导入文件')
+      : (l.url ? '未启用' : '未配置');
 
   if (!isEditing()) {
+    $('liveMode').value = l.mode || 'url';
     $('liveUrl').value = l.url || '';
     $('liveEnabled').checked = !!l.enabled;
   }
+
+  $('liveHint').textContent = l.url
+    ? '电视端进频道墙时拉这份地址（缓存 5 分钟，MENU 可强制刷新）'
+    : '填好地址后点「预览频道」，确认能读到台再勾选启用';
+
+  $('liveFileHint').textContent = imported.exists
+    ? `已导入 ${imported.name || 'imported.m3u'}（${liveSize(imported.size)}，${liveTime(imported.savedAt)}）`
+    : '还没有导入文件。选一个 m3u 点「导入文件」，列表就存到电视本地，不再依赖外网地址。';
+
+  syncLiveMode();
 }
 
-async function testLive() {
-  const url = $('liveUrl').value.trim();
-  if (!url) { toast('先填订阅地址', true); return; }
-  toast('正在读取订阅…');
-  const r = await api('/api/live/test', { url });
-  if (!r.ok) { toast(r.error || '读取失败', true); return; }
+/** 源类型切换时只显示对应的那一块，避免家长在两个都填了之后猜哪个生效 */
+function syncLiveMode() {
+  const fileMode = $('liveMode').value === 'file';
+  $('liveUrlBox').style.display = fileMode ? 'none' : '';
+  $('liveFileBox').style.display = fileMode ? '' : 'none';
+}
+
+function liveSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  if (n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' B';
+}
+
+function liveTime(ms) {
+  const t = Number(ms) || 0;
+  if (!t) return '未知时间';
+  const d = new Date(t);
+  const pad = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 预览结果：台数、合并前的地址数、分组清单 */
+function showProbe(r) {
   const groups = (r.groups || [])
     .map(g => `${esc(g.name || '未分组')}（${g.count}）`)
     .join(' · ');
-  $('liveGroups').textContent = `共 ${r.total} 个频道，${(r.groups || []).length} 个分组：${groups}`;
+  const merged = (r.mirrors || 0) > (r.total || 0)
+    ? `，其中 ${r.mirrors} 个地址合并成 ${r.total} 张卡`
+    : '';
+  $('liveGroups').textContent =
+    `共 ${r.total} 个频道${merged}，${(r.groups || []).length} 个分组：${groups}`;
+}
+
+async function testLive() {
+  const mode = $('liveMode').value;
+  const url = $('liveUrl').value.trim();
+  if (mode === 'url' && !url) { toast('先填订阅地址', true); return; }
+  toast('正在读取…');
+  const r = await api('/api/live/test', { mode, url });
+  if (!r.ok) {
+    $('liveGroups').textContent = r.error || '读取失败';
+    toast(r.error || '读取失败', true);
+    return;
+  }
+  showProbe(r);
   toast(`读取成功：${r.total} 个频道`);
+}
+
+/**
+ * 导入 m3u 文件。
+ *
+ * 走 PUT 原始字节：服务端边读边落盘，几 MB 的列表不经过表单编码，
+ * 也就不会撞上 64KB 的表单上限。
+ */
+async function importLive() {
+  const file = ($('liveFile').files || [])[0];
+  if (!file) { toast('先选择一个 m3u 文件', true); return; }
+  toast('正在导入 ' + file.name + '…');
+  let res;
+  try {
+    res = await fetch('/api/live/import?name=' + encodeURIComponent(file.name), {
+      method: 'PUT',
+      headers: { 'X-Code': CODE, 'Content-Type': 'application/octet-stream' },
+      body: file
+    });
+  } catch (e) {
+    toast('上传失败，确认手机和电视还在同一个网络', true);
+    return;
+  }
+  if (res.status === 401) { showLogin(); return; }
+  const r = await res.json().catch(() => ({ ok: false, error: '返回内容无法解析' }));
+  if (!r.ok) { toast(r.error || '导入失败', true); return; }
+  showProbe(r);
+  // 导入成功就直接把源类型切到「文件」，省得家长再点一次下拉框
+  $('liveMode').value = 'file';
+  syncLiveMode();
+  toast(`已导入 ${r.total} 个频道`);
+  refresh();
+}
+
+async function clearLiveFile() {
+  const r = await api('/api/live/clear', {});
+  toast(r.ok ? '已删除导入的文件' : (r.error || '删除失败'), !r.ok);
+  if (r.ok) refresh();
 }
 
 async function saveLive() {
   const r = await api('/api/live', {
+    mode: $('liveMode').value,
     url: $('liveUrl').value.trim(),
     enabled: $('liveEnabled').checked ? 'true' : 'false'
   });

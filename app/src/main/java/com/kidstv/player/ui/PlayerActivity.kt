@@ -84,11 +84,20 @@ class PlayerActivity : AppCompatActivity() {
      * 直播与点播的差别全在这一对字段上：有值就说明这次不是播文件，
      * 那么「续播位置 / 进度写库 / 自动连播 / 片尾判定」全部不适用 ——
      * 时长是无限的，看完就是断流。断流时按 [MAX_LIVE_RETRIES] 重连，
-     * 连不上再交给 libVLC 兜底。
+     * 单个源试完就换下一个镜像（[liveSources]），全都试过再交给 libVLC 兜底。
      */
     private var liveUrl: String? = null
     private var liveTitle: String? = null
     private var liveRetries = 0
+
+    /**
+     * 同一个频道的全部镜像地址，以及当前在试第几个。
+     *
+     * 聚合源里 CCTV1 这种台常挂着十几个地址，第一个多半是死的。
+     * 有了这份列表，孩子点一次就能等到画面出来，而不是被弹回列表自己一个个试。
+     */
+    private var liveSources: List<String> = emptyList()
+    private var liveIndex = 0
 
     /**
      * 自动连播所属的合集。0 表示不连播（Alist 浏览点播）。
@@ -133,6 +142,22 @@ class PlayerActivity : AppCompatActivity() {
         binding.speedBadge.isVisible = speed != 1f
     }
 
+    /**
+     * 直播起播看门狗。
+     *
+     * 免费源最常见的坏法不是报错，而是「连上了、一直转圈」：TCP 通了、切片永远不来。
+     * 这种情况 ExoPlayer 不会回调 onPlayerError，孩子只能对着黑屏干等 ——
+     * 所以起播后 [LIVE_START_TIMEOUT_MS] 还没出画面，就当作这个源不行，直接换源。
+     */
+    private val liveWatchdog = Runnable {
+        if (isFinishing || isDestroyed || liveUrl == null) return@Runnable
+        Log.w(TAG, "直播起播 ${LIVE_START_TIMEOUT_MS}ms 未出画面，放弃这个源")
+        // 起播阶段不重试同一个源：它连切片都拿不到，再等一遍只是让孩子多盯一次黑屏
+        if (switchToNextSource()) return@Runnable
+        liveRetries = retryBudget()
+        reconnectLive()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
@@ -141,7 +166,15 @@ class PlayerActivity : AppCompatActivity() {
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
         // Alist 浏览点播：没有 mediaId，直接给远端路径
         val remotePath = intent.getStringExtra(EXTRA_REMOTE_PATH)?.takeIf { it.isNotBlank() }
-        liveUrl = intent.getStringExtra(EXTRA_LIVE_URL)?.takeIf { it.isNotBlank() }
+        // 直播：优先收整份镜像列表；老调用方只给单个地址时，就当成只有一个源
+        liveSources = intent.getStringArrayListExtra(EXTRA_LIVE_SOURCES)
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+            .ifEmpty {
+                listOfNotNull(intent.getStringExtra(EXTRA_LIVE_URL)?.takeIf { it.isNotBlank() })
+            }
+        liveIndex = 0
+        liveUrl = liveSources.firstOrNull()
         liveTitle = intent.getStringExtra(EXTRA_LIVE_TITLE)
         if (mediaId == 0L && remotePath == null && liveUrl == null) {
             finish()
@@ -339,8 +372,11 @@ class PlayerActivity : AppCompatActivity() {
      * 直播断流重连。
      *
      * 直播流被 CDN 掐断是常态（尤其免费源），不该像点播那样弹错误页让孩子干瞪眼。
-     * 先由 ExoPlayer 自己重试 [MAX_LIVE_RETRIES] 次，仍旧不行就换 libVLC —— 它对
-     * 来源杂乱、时间戳不规范的流宽容得多。
+     * 处理顺序是「重试当前源 → 换下一个镜像 → 切 libVLC」：
+     *   - 同一个源先重试 [MAX_LIVE_RETRIES] 次（只给一个源时）或 1 次（还有备选时）；
+     *   - 试完就换 [liveSources] 里的下一个地址 —— 聚合源里第一个镜像常常是死的，
+     *     让孩子退回列表反复点同一张卡，是这里最不该有的体验；
+     *   - 所有源都试过才交给 libVLC，它对来源杂乱、时间戳不规范的流宽容得多。
      */
     private fun reconnectLive() {
         if (isFinishing || isDestroyed) return
@@ -359,7 +395,9 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
-        if (liveRetries >= MAX_LIVE_RETRIES) {
+        if (liveRetries >= retryBudget()) {
+            // 这个源试完了：还有镜像就换源，别急着一路重试到 libVLC
+            if (switchToNextSource()) return
             Log.w(TAG, "直播重连 $liveRetries 次仍失败，切 libVLC 兜底")
             liveRetries = 0
             startVlc(Uri.parse(url), 0L, getString(R.string.player_fallback))
@@ -378,6 +416,41 @@ class PlayerActivity : AppCompatActivity() {
             liveUrl?.let { startPlayer(Uri.parse(it), 0L) }
         }, LIVE_RETRY_DELAY_MS)
     }
+
+    /**
+     * 换到下一个镜像。
+     *
+     * 换源和重连是两种语义：重连要等几秒（给源恢复的时间），
+     * 换源应当立刻试 —— 手上这个地址已经证明放不出来，等下去只是让孩子多盯着黑屏。
+     *
+     * @return 还有下一个源并已经切过去了；false 表示这是最后一个
+     */
+    private fun switchToNextSource(): Boolean {
+        if (liveIndex + 1 >= liveSources.size) return false
+        liveIndex++
+        val next = liveSources[liveIndex]
+        liveUrl = next
+        liveRetries = 0
+        Log.w(TAG, "源 ${liveIndex}/${liveSources.size} 放不出来，换源 next=${next.take(120)}")
+        showOsd(
+            getString(R.string.live_switching_source, liveIndex + 1, liveSources.size),
+            liveTitle ?: getString(R.string.live_title),
+            2_600
+        )
+        osdHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            liveUrl?.let { startPlayer(Uri.parse(it), 0L) }
+        }, LIVE_SWITCH_DELAY_MS)
+        return true
+    }
+
+    /**
+     * 单个源允许重试几次。
+     *
+     * 有备选源时只重试 1 次：马上换源比在死地址上死磕更快出画面，
+     * 十几个镜像挨个试也不会把家长等睡着。
+     */
+    private fun retryBudget(): Int = if (liveSources.size > 1) 1 else MAX_LIVE_RETRIES
 
     /**
      * 这个地址该按 HLS 还是普通媒体源处理。
@@ -443,6 +516,7 @@ class PlayerActivity : AppCompatActivity() {
                         binding.osd.isVisible = false
                         // 真的是画面出来了才清零重连计数：只在 BUFFERING 里打转不算
                         if (liveUrl != null) {
+                            osdHandler.removeCallbacks(liveWatchdog)
                             liveRetries = 0
                             showOsd(
                                 liveTitle ?: getString(R.string.live_title),
@@ -558,6 +632,12 @@ class PlayerActivity : AppCompatActivity() {
         exo.setPlaybackSpeed(speed)
         exo.playWhenReady = true
         updateSpeedBadge()
+
+        // 直播：起播后就挂上看门狗，画面出来（READY）时才撤掉
+        if (liveUrl != null) {
+            osdHandler.removeCallbacks(liveWatchdog)
+            osdHandler.postDelayed(liveWatchdog, LIVE_START_TIMEOUT_MS)
+        }
     }
 
     // ---------- libVLC 兜底 ----------
@@ -633,6 +713,13 @@ class PlayerActivity : AppCompatActivity() {
             VlcEngine.Event.Error -> {
                 osdHandler.removeCallbacks(hideOsd)
                 binding.osd.isVisible = false
+                // 直播在 libVLC 上也报错时同样按断流走：还有镜像就换源，
+                // 一路试完才认命弹错误页 —— 免费源的常态是「某个 IP 挂了」，
+                // 而不是「这个台没有了」
+                if (liveUrl != null) {
+                    reconnectLive()
+                    return
+                }
                 showError(getString(R.string.player_error_vlc))
             }
         }
@@ -791,6 +878,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        // 换源/切内核会重建播放器，旧看门狗必须撤掉，
+        // 否则它会在新播放器上误判「还没出画面」再触发一次换源
+        osdHandler.removeCallbacks(liveWatchdog)
         player?.let {
             it.playWhenReady = false
             it.release()
@@ -1044,6 +1134,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         progressJob?.cancel()
         osdHandler.removeCallbacks(hideOsd)
+        osdHandler.removeCallbacks(liveWatchdog)
         releasePlayer()
         super.onDestroy()
     }
@@ -1071,11 +1162,20 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_LIVE_URL = "extra_live_url"
         const val EXTRA_LIVE_TITLE = "extra_live_title"
 
-        /** 直播断流最多重连几次（按到 0 后换 libVLC） */
+        /** 同一频道的全部镜像地址；带上它，一个源放不出来就自动换下一个 */
+        const val EXTRA_LIVE_SOURCES = "extra_live_sources"
+
+        /** 直播断流最多重连几次（按到 0 后换下一个镜像，镜像用尽才切 libVLC） */
         private const val MAX_LIVE_RETRIES = 3
 
         /** 重连前的等待：太短会在源恢复前把次数耗光 */
         private const val LIVE_RETRY_DELAY_MS = 2_500L
+
+        /** 换源的等待：手上这个地址已经不行了，只留一点时间让 OSD 提示被看见 */
+        private const val LIVE_SWITCH_DELAY_MS = 600L
+
+        /** 起播看门狗：连上了却一直不吐切片，超过这个时间就当这个源不行 */
+        private const val LIVE_START_TIMEOUT_MS = 10_000L
 
         /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
         private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)

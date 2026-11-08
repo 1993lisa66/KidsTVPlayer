@@ -199,11 +199,18 @@ class LiveActivity : AppCompatActivity() {
 
     /** 起播。直播不带 mediaId，播放页会走 [PlayerActivity] 的直播分支 */
     private fun play(channel: LiveChannel) {
-        startActivity(
-            Intent(this, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_LIVE_URL, channel.url)
-                .putExtra(PlayerActivity.EXTRA_LIVE_TITLE, channel.name)
-        )
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_LIVE_URL, channel.url)
+            .putExtra(PlayerActivity.EXTRA_LIVE_TITLE, channel.name)
+        // 同一个台的镜像一起带过去：一个源放不出来，播放页自己换下一个，
+        // 不需要退回列表让孩子再点一次（聚合源里第一个镜像经常是死的）
+        if (channel.mirrorCount > 1) {
+            intent.putStringArrayListExtra(
+                PlayerActivity.EXTRA_LIVE_SOURCES,
+                ArrayList(channel.sources)
+            )
+        }
+        startActivity(intent)
     }
 
     private fun showEmpty(message: String) {

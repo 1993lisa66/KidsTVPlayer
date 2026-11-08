@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kidstv.player.data.live.LiveConfig
+import com.kidstv.player.data.live.LiveMode
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceKind
 import kotlinx.coroutines.flow.Flow
@@ -112,12 +113,15 @@ class SettingsStore(private val context: Context) {
     suspend fun saveLive(config: LiveConfig) {
         context.dataStore.edit { p ->
             p[LIVE_URL] = config.normalizedUrl
+            p[LIVE_MODE] = config.mode.key
             p[LIVE_ENABLED] = config.enabled
         }
     }
 
     private fun Preferences.toLive(): LiveConfig = LiveConfig(
         url = this[LIVE_URL] ?: "",
+        // 老配置里没有这个 key，[LiveMode.of] 会回落到「订阅地址」
+        mode = LiveMode.of(this[LIVE_MODE]),
         enabled = this[LIVE_ENABLED] ?: false
     )
 
@@ -291,6 +295,9 @@ class SettingsStore(private val context: Context) {
         /** 直播订阅地址与开关。分组不作为白名单，只在频道墙里当浏览胶囊 */
         private val LIVE_URL = stringPreferencesKey("live_url")
         private val LIVE_ENABLED = booleanPreferencesKey("live_enabled")
+
+        /** 直播源来路：url（订阅地址）/ file（网页端导入的 m3u）。缺省回落到 url */
+        private val LIVE_MODE = stringPreferencesKey("live_mode")
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")

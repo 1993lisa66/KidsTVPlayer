@@ -7,6 +7,9 @@ import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.WatchConfig
 import com.kidstv.player.data.live.LiveConfig
+import com.kidstv.player.data.live.LiveFileStore
+import com.kidstv.player.data.live.LiveMode
+import com.kidstv.player.data.live.LiveProbe
 import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceKind
@@ -172,6 +175,17 @@ class LanServer(
             "/api/source/browse" -> respondJson(socket, 200, browseAlist(request.query))
             "/api/live" -> respondJson(socket, 200, saveLive(request.form))
             "/api/live/test" -> respondJson(socket, 200, testLive(request.form))
+            "/api/live/clear" -> respondJson(socket, 200, clearLive())
+            "/api/live/import" -> {
+                // 导入 m3u：网页端用 PUT 直传原始字节，几 MB 的列表不进内存也不走表单解析
+                // （表单上限 64KB，聚合源的播放列表轻松超过这个数）
+                socket.soTimeout = UPLOAD_TIMEOUT_MS
+                respondJson(
+                    socket,
+                    200,
+                    importLive(socket.getInputStream(), request.contentLength, request.query["name"])
+                )
+            }
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
             "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
             "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
@@ -295,18 +309,27 @@ class LanServer(
     /**
      * 直播节点。
      *
-     * 只回地址和开关：分组不作为白名单，电视上会把订阅里的频道全部展示出来。
+     * 只回「用哪种来路、地址、有没有导入文件、开没开」：分组不作为白名单，
+     * 电视上会把源里的频道全部展示出来。
      */
     private suspend fun buildLiveState(): JSONObject {
         val live = settings.live()
+        val store = ServiceLocator.liveStore
+        val imported = JSONObject()
+            .put("exists", store.exists())
+            .put("size", store.size())
+            .put("savedAt", store.savedAt())
+            .put("name", store.origin())
         return JSONObject()
             .put("url", live.url)
+            .put("mode", live.mode.key)
             .put("enabled", live.enabled)
             .put("usable", live.usable)
+            .put("imported", imported)
     }
 
     /**
-     * 保存直播订阅。
+     * 保存直播源。
      *
      * 改完立刻 [LiveRepository.invalidate]：家长在手机上点完保存，
      * 电视上直接进「直播」就该是新配置，不用等 5 分钟缓存过期。
@@ -316,38 +339,101 @@ class LanServer(
             return@runBlocking JSONObject().put("ok", false).put("error", "空请求")
         }
         val old = settings.live()
+        // 表单里没带 mode 时沿用旧值：只改开关不该把来路悄悄切回「订阅地址」
+        val mode = form["mode"]?.takeIf { it.isNotBlank() }
+            ?.let { LiveMode.of(it) } ?: old.mode
+        if (mode == LiveMode.FILE && !ServiceLocator.liveStore.exists()) {
+            return@runBlocking JSONObject()
+                .put("ok", false)
+                .put("error", "还没导入 m3u 文件，先在上面选一个文件导入")
+        }
         val config = LiveConfig(
             url = form["url"]?.trim() ?: old.url,
+            mode = mode,
             enabled = form.boolOr("enabled", old.enabled)
         )
         settings.saveLive(config)
         ServiceLocator.live.invalidate()
-        Log.i(TAG, "网页端更新直播订阅：${config.url} enabled=${config.enabled}")
+        Log.i(TAG, "网页端更新直播源：mode=${config.mode.key} url=${config.url} enabled=${config.enabled}")
         JSONObject().put("ok", true).put("live", buildLiveState())
     }
 
-    /** 测试订阅：拉一遍 m3u，把总频道数和分组清单回给网页端做个预览 */
+    /** 预览：拉一遍订阅或读一遍导入的文件，把频道数、镜像数、分组清单回给网页端 */
     private fun testLive(form: Map<String, String>): JSONObject = runBlocking {
         val saved = settings.live()
+        val mode = form["mode"]?.takeIf { it.isNotBlank() }
+            ?.let { LiveMode.of(it) } ?: saved.mode
         val url = form["url"]?.trim()?.ifBlank { saved.url } ?: saved.url
-        if (url.isBlank()) {
+        if (mode == LiveMode.URL && url.isBlank()) {
             return@runBlocking JSONObject().put("ok", false).put("error", "还没填 M3U 订阅地址")
         }
-        runCatching { ServiceLocator.live.probe(url) }.fold(
-            { probe ->
-                val array = JSONArray()
-                probe.groups.forEach { group ->
-                    array.put(JSONObject().put("name", group.name).put("count", group.count))
-                }
-                JSONObject()
-                    .put("ok", true)
-                    .put("total", probe.total)
-                    .put("groups", array)
-            },
+        if (mode == LiveMode.FILE && !ServiceLocator.liveStore.exists()) {
+            return@runBlocking JSONObject().put("ok", false).put("error", "还没导入 m3u 文件")
+        }
+        runCatching { ServiceLocator.live.probe(mode, url) }.fold(
+            { probe -> JSONObject().put("ok", true).mergeProbe(probe) },
             { error ->
-                JSONObject().put("ok", false).put("error", error.message ?: "订阅读取失败")
+                JSONObject().put("ok", false).put("error", error.message ?: "读取失败")
             }
         )
+    }
+
+    /**
+     * 导入 m3u。
+     *
+     * 文件先落盘再解析：解析失败时上一份能用列表已经被覆盖了，这一点是故意的 ——
+     * 家长刚上传的那份才是他现在想要的内容，宁可报错让他重传，
+     * 也不要留着旧的、让他以为「导入成功了但台还是老的」。
+     */
+    private fun importLive(input: InputStream, length: Long, name: String?): JSONObject = runBlocking {
+        val store = ServiceLocator.liveStore
+        when (val saved = store.write(input, length, name)) {
+            is LiveFileStore.Result.Failed ->
+                JSONObject().put("ok", false).put("error", saved.message)
+
+            is LiveFileStore.Result.Ok -> {
+                ServiceLocator.live.invalidate()
+                runCatching { ServiceLocator.live.probe(LiveMode.FILE, "") }.fold(
+                    { probe ->
+                        Log.i(TAG, "导入直播列表：${saved.bytes} 字节 → ${probe.total} 台/${probe.mirrors} 个源")
+                        JSONObject()
+                            .put("ok", true)
+                            .put("bytes", saved.bytes)
+                            .put("name", name.orEmpty())
+                            .mergeProbe(probe)
+                    },
+                    { error ->
+                        JSONObject()
+                            .put("ok", false)
+                            .put("bytes", saved.bytes)
+                            .put(
+                                "error",
+                                "文件已保存，但解析失败：${error.message ?: "认不出这份列表"}"
+                            )
+                    }
+                )
+            }
+        }
+    }
+
+    /** 丢掉导入的文件（换回订阅地址，或者这份列表选错了） */
+    private fun clearLive(): JSONObject = runBlocking {
+        ServiceLocator.liveStore.clear()
+        ServiceLocator.live.invalidate()
+        // 文件没了还挂在「文件模式」上，电视端会一直报「还没导入」——顺手切回订阅地址
+        val old = settings.live()
+        if (old.mode == LiveMode.FILE) settings.saveLive(old.copy(mode = LiveMode.URL))
+        Log.i(TAG, "清空导入的直播列表")
+        JSONObject().put("ok", true).put("live", buildLiveState())
+    }
+
+    /** 预览结果铺平成网页端要的字段 */
+    private fun JSONObject.mergeProbe(probe: LiveProbe): JSONObject {
+        val array = JSONArray()
+        probe.groups.forEach { group ->
+            array.put(JSONObject().put("name", group.name).put("count", group.count))
+        }
+        return put("total", probe.total).put("mirrors", probe.mirrors).put("groups", array)
     }
 
     /**

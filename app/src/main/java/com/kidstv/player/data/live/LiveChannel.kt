@@ -3,7 +3,12 @@ package com.kidstv.player.data.live
 /**
  * 一个直播频道。
  *
- * 只保留播放和展示要用的四个字段 —— 节目单（EPG）这件事在儿童影院里没有位置，
+ * 聚合源（各种 IPTV 仓库的成品 m3u）有个共同特征：同一个台写十几遍，
+ * 每遍一个镜像地址。按行渲染就是一面「CCTV1 重复十二次」的墙 ——
+ * 所以解析阶段就把它们按「分组 + 台名」合并成一条，镜像地址收进 [sources]，
+ * 播放时由播放页逐个试，一个放不出来就换下一个。
+ *
+ * 只保留播放和展示要用的字段：节目单（EPG）在儿童影院里没有位置，
  * 孩子看的是「点开就播」，不需要看到接下来演什么。
  */
 data class LiveChannel(
@@ -12,24 +17,55 @@ data class LiveChannel(
     val group: String,
     /** 台标地址，可能为空（很多源不提供） */
     val logo: String?,
-    /** 播放地址，通常是 m3u8 */
-    val url: String
+    /** 可播地址，按源里出现的顺序排列；同一个台的多个镜像都在这里 */
+    val sources: List<String>
 ) {
+    /** 起播地址（第一个镜像）。真正起播时会把整个 [sources] 交给播放页 */
+    val url: String get() = sources.firstOrNull().orEmpty()
+
     /** 频道名的稳定标识：m3u 里没有 id，用「分组 + 名字」在列表里定位 */
     val key: String get() = "$group/$name"
+
+    /** 镜像数量。>1 时播放页会在一个源放不出来时自动换源 */
+    val mirrorCount: Int get() = sources.size
 }
 
-/** 订阅里的一个分组及其频道数，网页端勾选分组时用 */
+/** 订阅里的一个分组及其频道数 */
 data class LiveGroup(
     val name: String,
     val count: Int
 )
 
-/** 「测试订阅」的结果：让家长在保存前就能看到这份源里到底有什么 */
+/**
+ * 「测试订阅」的结果：让家长在保存前就能看到这份源里到底有什么。
+ *
+ * [total] 是合并后的频道数，[mirrors] 是合并前的地址条数 ——
+ * 两个数差得越多，说明这份源里同一台塞的镜像越多，合并得越值。
+ */
 data class LiveProbe(
     val total: Int,
+    val mirrors: Int,
     val groups: List<LiveGroup>
 )
+
+/** 直播源的两种来路 */
+enum class LiveMode(val key: String) {
+    /** 订阅地址：电视端自己去拉，适合放在自家局域网或能直连的地址 */
+    URL("url"),
+
+    /**
+     * 导入文件：网页端把 .m3u 直接传上来，落在应用沙箱里。
+     *
+     * 这条路径是为「文件在手上、地址连不上」准备的 —— GitHub raw 和各种聚合
+     * 站点的直链在国内网络下经常拉不动，而电视只有 2.4G Wi-Fi，
+     * 与其让它反复超时，不如把几 MB 的播放列表一次性存到本地。
+     */
+    FILE("file");
+
+    companion object {
+        fun of(raw: String?): LiveMode = entries.firstOrNull { it.key == raw } ?: URL
+    }
+}
 
 /**
  * 直播订阅配置。
@@ -41,9 +77,13 @@ data class LiveProbe(
 data class LiveConfig(
     /** M3U 订阅地址，例如 http://192.168.5.18:1905/interface.m3u */
     val url: String = "",
+    /** 用地址还是用导入的文件；[LiveMode.FILE] 时不看 [url] */
+    val mode: LiveMode = LiveMode.URL,
     val enabled: Boolean = false
 ) {
-    val usable: Boolean get() = enabled && url.isNotBlank()
+    /** 文件模式下「有没有文件」要问 [LiveFileStore]，配置本身判不了，所以这里放行 */
+    val usable: Boolean
+        get() = enabled && (mode == LiveMode.FILE || url.isNotBlank())
 
     /** 只允许 http(s)：这份地址是家长自己填的，不该让 file:// 之类的 scheme 进来 */
     val normalizedUrl: String
