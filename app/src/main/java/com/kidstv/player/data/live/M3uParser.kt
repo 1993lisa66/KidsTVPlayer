@@ -99,7 +99,42 @@ object M3uParser {
                 }
             }
         }
-        return merged.values.toList()
+        return merged.values
+            // 「更新时间」不是频道：很多聚合源会在开头塞一条记录「这份列表是哪天更新的」，
+            // 台名长这样：`20261108 07:31`，地址是一段随手拍的宣传流。
+            // 它既播不出内容，又会在频道墙顶上占一个分组、在「全部」里占第一行。
+            .filterNot { it.group == UPDATE_GROUP }
+            .map { it.copy(sources = sortByQuality(it.sources)) }
+    }
+
+    /** 聚合源用这个分组名标记「列表更新时间」，不是真的频道 */
+    private const val UPDATE_GROUP = "更新时间"
+
+    /**
+     * 镜像按清晰度排一遍。
+     *
+     * 同一台的多路镜像里，画质常常差得很远（`/3m1080p/cctv1.m3u8` 和
+     * `/live/cctv1.m3u8` 可能是两个清晰度）。而源里的第一条往往是最早收录、
+     * 也最旧的那个流 —— 用户看到「这个台怎么这么糊」，多半就是起播选到了它。
+     *
+     * 只按地址里的标记排序，判不出来的一律保持源里的顺序（稳定排序）：
+     * 瞎猜只会把原本能用的首选地址换掉。
+     */
+    private fun sortByQuality(sources: List<String>): List<String> =
+        sources.sortedByDescending { qualityScore(it) }
+
+    private fun qualityScore(url: String): Int {
+        val value = url.lowercase()
+        return when {
+            value.contains("4k") || value.contains("2160") || value.contains("uhd") -> 50
+            value.contains("1080") || value.contains("fhd") -> 40
+            // `hd` 会误命中一些无关键（hdzhibo / chd），但最坏也只是换个顺序，
+            // 而漏掉它等于白白丢掉最常见的一个「高清」标记
+            value.contains("hd") || value.contains("gaoqing") -> 30
+            value.contains("720") -> 20
+            value.contains("sd") || value.contains("biaoqing") -> 5
+            else -> 10
+        }
     }
 
     /**
@@ -145,8 +180,9 @@ object M3uParser {
             target[key] = LiveChannel(item.name, item.group, item.logo, listOf(url))
             return
         }
-        // 先出现的地址优先。同一个台后面的几遍往往只是「备胎」，
-        // 这个顺序既保留了源作者的意图，也保证每次起播都从同一个地址开始（行为可复现）。
+        // 先按源里的顺序收，最后统一按清晰度重排（见 sortByQuality）：
+        // 同一个台后面的几遍往往只是「备胎」，保留原顺序才能保证
+        // 判不出画质时行为可复现 —— 每次起播都从同一个地址开始。
         val sources = when {
             existing.sources.size >= MAX_MIRRORS -> existing.sources
             existing.sources.contains(url) -> existing.sources

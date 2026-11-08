@@ -79,7 +79,15 @@ data class LiveConfig(
     val url: String = "",
     /** 用地址还是用导入的文件；[LiveMode.FILE] 时不看 [url] */
     val mode: LiveMode = LiveMode.URL,
-    val enabled: Boolean = false
+    val enabled: Boolean = false,
+    /**
+     * 打开应用就直接进直播并起播。
+     *
+     * 默认关闭：这个 app 的主场景还是点播（本地片 + 网盘），开机就被拽进直播
+     * 对想找动画片的孩子是打扰。把它做成开关，是因为当电视盒子用时确实需要
+     * 「开机即看」—— 代价是绕过家长 PIN（开关由家长在网页端自己打开）。
+     */
+    val autoStart: Boolean = false
 ) {
     /** 文件模式下「有没有文件」要问 [LiveFileStore]，配置本身判不了，所以这里放行 */
     val usable: Boolean

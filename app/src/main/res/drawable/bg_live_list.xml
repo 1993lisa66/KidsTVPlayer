@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 频道列表浮层的底：左深右透，画面从右边慢慢透出来 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="0"
+        android:startColor="#D9080B14"
+        android:centerColor="#A8080B14"
+        android:endColor="#10080B14" />
+</shape>

@@ -17,7 +17,7 @@
     <string name="main_history">历史</string>
     <string name="main_live">直播</string>
 
-    <!-- 直播频道墙（全部展示，进门要家长 PIN） -->
+    <!-- 直播频道页（全部展示，进门要家长 PIN） -->
     <string name="live_title">直播</string>
     <string name="live_loading">正在读取订阅…</string>
     <string name="live_count">%1$d 个频道</string>
@@ -25,15 +25,24 @@
     <string name="live_favorite">我的收藏</string>
     <string name="live_group_none">未分组</string>
     <string name="live_hint">长按 OK 收藏</string>
+    <string name="live_hint_bar">上下 换台\u3000·\u3000OK 全屏\u3000·\u3000左键 分组\u3000·\u3000MENU 刷新</string>
+    <string name="live_channel_position">%1$d / %2$d</string>
+    <string name="live_preview_connecting">正在连接…</string>
+    <string name="live_preview_failed">这个台暂时放不出来</string>
+    <string name="live_preview_empty">这个分组还没有频道</string>
     <string name="live_favorite_empty">还没有收藏的频道。\n\n在任意频道上长按 OK 就能加进来。</string>
     <string name="live_not_configured">还没有配置直播源。\n\n请在手机或电脑浏览器打开 %1$s 的「直播」卡片，填 M3U 订阅地址，或直接把 m3u 文件导入进来，然后勾选启用。</string>
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
     <string name="live_pin_title">直播 · 家长 PIN</string>
-    <string name="live_osd_help">直播中 · 返回键回频道列表 · MENU 显示帮助</string>
-    <string name="live_osd_live">直播</string>
+    <string name="live_panel_hint">上下选台 · OK 切换 · 返回收起</string>
+    <string name="live_osd_help">上下 换台 · OK 频道列表 · 返回键 回频道页 · MENU 帮助</string>
+    <string name="live_osd_live">直播 · OK 换台</string>
     <string name="live_osd_no_seek">直播不能快进快退</string>
     <string name="live_osd_no_speed">直播不能变速</string>
+    <string name="live_switch_channel">%1$s</string>
+    <string name="live_no_channel">没有可切换的频道列表</string>
+    <string name="live_switch_hint">%1$d / %2$d · 上下键换台</string>
     <string name="live_reconnecting">直播断了，正在重连（第 %1$d 次）…</string>
     <string name="live_switching_source">这个源放不出来，换第 %1$d/%2$d 个源…</string>
 

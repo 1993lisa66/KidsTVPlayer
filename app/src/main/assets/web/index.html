@@ -260,6 +260,13 @@
       <input type="checkbox" id="liveEnabled" style="width:auto">
       <span>启用直播</span>
     </label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
+      <input type="checkbox" id="liveAutoStart" style="width:auto">
+      <span>打开应用直接看直播</span>
+    </label>
+    <div class="muted" style="margin-top:4px">
+      勾上后开机就进直播并自动起播，不再要求家长 PIN —— 电视只当直播盒子用时再开。
+    </div>
     <div class="muted" id="liveGroups" style="margin-top:8px">点「预览频道」看看这份源里有多少台、分了哪些组</div>
   </div>
 
@@ -494,6 +501,7 @@ function renderLive(d) {
     $('liveMode').value = l.mode || 'url';
     $('liveUrl').value = l.url || '';
     $('liveEnabled').checked = !!l.enabled;
+    $('liveAutoStart').checked = !!l.autoStart;
   }
 
   $('liveHint').textContent = l.url
@@ -598,7 +606,8 @@ async function saveLive() {
   const r = await api('/api/live', {
     mode: $('liveMode').value,
     url: $('liveUrl').value.trim(),
-    enabled: $('liveEnabled').checked ? 'true' : 'false'
+    enabled: $('liveEnabled').checked ? 'true' : 'false',
+    autoStart: $('liveAutoStart').checked ? 'true' : 'false'
   });
   toast(r.ok ? '直播配置已保存' : (r.error || '保存失败'), !r.ok);
   if (r.ok) refresh();

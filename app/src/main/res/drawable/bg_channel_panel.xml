@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    全屏播放时呼出的频道列表底。
+    从左往右由深到透：既压住画面保证文字可读，又不至于把整块屏幕糊死。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:centerColor="#B8080B14"
+        android:endColor="#00080B14"
+        android:startColor="#E6080B14"
+        android:type="linear" />
+</shape>

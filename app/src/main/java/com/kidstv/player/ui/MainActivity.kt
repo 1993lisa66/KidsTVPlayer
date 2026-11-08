@@ -156,6 +156,33 @@ class MainActivity : AppCompatActivity() {
         // 分类横滚时只在真正被截断的一侧显示渐隐，避免两端常驻把胶囊边缘弄脏
         binding.categoryScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateCategoryFade() }
         binding.categoryBar.post { updateCategoryFade() }
+
+        maybeAutoStartLive(savedInstanceState != null)
+    }
+
+    /**
+     * 开机直接看直播。
+     *
+     * 只在家长于网页端勾了「打开应用直接看直播」时生效：把电视当直播盒子用时，
+     * 「按一下直播、再输一次 PIN、再选一个台」这套动作每天都要重复一遍。
+     * 默认关闭，点播场景完全不受影响。
+     *
+     * 延迟 [AUTO_START_DELAY_MS] 再判：休息状态是 [checkLockOnLaunch] 协程里算出来的，
+     * 早于它判断会把正该被遮罩挡住的孩子送进直播。
+     */
+    private fun maybeAutoStartLive(recreated: Boolean) {
+        // 旋屏 / Activity 重建不重复跳，否则从直播页返回会被立刻弹回去
+        if (recreated) return
+        binding.root.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (WatchController.state.value.restReason != null) return@postDelayed
+            lifecycleScope.launch {
+                val live = ServiceLocator.settings.live()
+                if (live.usable && live.autoStart) {
+                    startActivity(Intent(this@MainActivity, LiveActivity::class.java))
+                }
+            }
+        }, AUTO_START_DELAY_MS)
     }
 
     private fun updateCategoryFade() {
@@ -618,6 +645,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val GRID_SPAN = 4
         private const val UNCATEGORIZED = "未分类"
+
+        /** 等休息状态算完再决定要不要直进直播 */
+        private const val AUTO_START_DELAY_MS = 600L
         // 临时开关：模拟 9 个分类，验证顶栏按钮不被挤掉；验证完置回 false
         private const val LAYOUT_TEST_MANY_CHIPS = false
         @Volatile private var welcomed = false

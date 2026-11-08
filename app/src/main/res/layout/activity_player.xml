@@ -8,12 +8,29 @@
     android:focusableInTouchMode="true"
     android:keepScreenOn="true">
 
+    <!--
+        预加载画面（垫在主画面下面）：后台备下一个台时，解码器直接往这里渲染。
+        用户看不见它（被上面的主画面盖住），但解码器和缓冲都是热的——
+        换台时把播放器挪到主画面上，画面立刻接上，不用重新拉流、重新起解码器。
+        用 TextureView 而不是 SurfaceView：普通 View 层级才能可靠地互相遮盖。
+    -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/preload_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:resize_mode="fit"
+        app:show_buffering="never"
+        app:surface_type="texture_view"
+        app:use_controller="false" />
+
     <androidx.media3.ui.PlayerView
         android:id="@+id/player_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@android:color/black"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
+        app:surface_type="texture_view"
         app:use_controller="false" />
 
     <!--
@@ -84,5 +101,64 @@
             android:layout_marginTop="4dp"
             android:textColor="@color/text_primary"
             android:textSize="20sp" />
+    </LinearLayout>
+
+    <!--
+        直播频道浮层：全屏看的时候按 OK 在画面上滑出，选完就收起。
+        不做整页跳转 —— 换台这件事本来就该是一下按键的事，
+        退回列表页再点一次，等于把"正在看的画面"扔掉。
+    -->
+    <LinearLayout
+        android:id="@+id/channel_panel"
+        android:layout_width="420dp"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_channel_panel"
+        android:orientation="vertical"
+        android:paddingTop="26dp"
+        android:paddingBottom="18dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/panel_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="24dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/panel_count"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:paddingStart="24dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/panel_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="24dp"
+            android:text="@string/live_panel_hint"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp" />
     </LinearLayout>
 </FrameLayout>

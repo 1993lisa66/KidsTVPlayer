@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
@@ -24,6 +25,9 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.live.LiveChannel
+import com.kidstv.player.data.live.LiveQueue
+import com.kidstv.player.data.live.LiveSourceProbe
 import com.kidstv.player.data.source.RemotePath
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityPlayerBinding
@@ -99,6 +103,51 @@ class PlayerActivity : AppCompatActivity() {
     private var liveSources: List<String> = emptyList()
     private var liveIndex = 0
 
+    /** 全屏时按 OK 呼出的频道浮层是否正在显示 */
+    private var panelShown = false
+
+    /** 每次换台自增：并发探测回来时用它判断这次结果是不是已经过期了 */
+    private var switchToken = 0
+
+    // ---------- 预加载（只在直播下用） ----------
+
+    /**
+     * 后台预加载的播放器。
+     *
+     * 换台慢的根子不在「换」，在「从零建一个播放器再等切片」：建实例、DNS、TLS、
+     * 拉 m3u8、等第一个 ts，全都挤在按下键之后的那一两秒里。所以提前把「下一个台」
+     * 在后台拉起来，用户真按下去时只是把画面从这个播放器交接到另一个。
+     *
+     * 预加载实例不出画面：视频轨显式禁用，只拉数据不抢硬解器（这台电视只有 1.5G 内存）。
+     * 一旦预加载失败就记一次，连续失败说明这台机器扛不住双实例，[preloadOff] 兜底关掉，
+     * 行为退回「按了再建」——慢一点，但不会因为预加载把正播的那个挤掉。
+     */
+    private var prePlayer: ExoPlayer? = null
+
+    /** 预加载的是哪个台（[LiveChannel.key]），交接时靠它确认「你要的正是我备好的」 */
+    private var preKey: String? = null
+    private var preUrl: String? = null
+
+    /** 预加载已到 STATE_READY：切片到位，可以交接 */
+    private var preReady = false
+
+    /** 探测还在路上：同一个台别重复发起 */
+    private var preloading = false
+    private var preloadFailures = 0
+    private var preloadOff = false
+
+    private val warmUpRunnable = Runnable { warmUpNeighbor() }
+
+    private val panelAdapter = LiveChannelAdapter(
+        onPlay = { channel ->
+            hideChannelPanel()
+            playFromPanel(channel)
+        },
+        onToggleFavorite = {},
+        // 高亮扫过的台就顺手在后台备起来：停在哪一行按 OK，那个台往往已经就绪了
+        onPreview = { channel -> warmUp(channel) }
+    )
+
     /**
      * 自动连播所属的合集。0 表示不连播（Alist 浏览点播）。
      *
@@ -162,6 +211,11 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 频道浮层：和直播页同一个 adapter，行样式一致
+        binding.panelList.layoutManager = LinearLayoutManager(this)
+        binding.panelList.adapter = panelAdapter
+        binding.panelList.itemAnimator = null
 
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
         // Alist 浏览点播：没有 mediaId，直接给远端路径
@@ -364,8 +418,385 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startLive(url: String) {
         binding.error.isVisible = false
-        Log.i(TAG, "直播间起播「${liveTitle ?: ""}」url=${url.take(140)}")
-        startPlayer(Uri.parse(url), 0L)
+        val sources = liveSources.ifEmpty { listOfNotNull(url.takeIf { it.isNotBlank() }) }
+        if (sources.isEmpty()) return
+
+        // 首次起播也走一遍探测：订阅里的第一路常常是死的，
+        // 直接 prepare 就要先等一个看门狗才肯换（10 秒黑屏）
+        val token = ++switchToken
+        lifecycleScope.launch {
+            val best = LiveSourceProbe.firstPlayable(sources)
+            if (token != switchToken || isFinishing || isDestroyed) return@launch
+            liveUrl = best
+            liveIndex = sources.indexOf(best).coerceAtLeast(0)
+            Log.i(TAG, "直播间起播「${liveTitle ?: ""}」url=${best.take(140)}")
+            startPlayer(Uri.parse(best), 0L)
+        }
+    }
+
+    /**
+     * 上下键换台。
+     *
+     * 频道清单来自 [LiveQueue]（直播页起播时把当前分组的整份列表写进去），
+     * 播放器自己并不知道「还有哪些台」—— 重新读一遍 m3u 再解析几百行太贵，
+     * 而且上下换台要的是立刻出画面，不能在这一步卡住。
+     *
+     * 换台是「换一个频道」，不是「换一路镜像」：镜像列表整份换掉，
+     * 新台第一个源放不出来时仍会走 [switchToNextSource] 一路试下去。
+     */
+    private fun switchLiveChannel(delta: Int) {
+        if (!LiveQueue.isActive()) {
+            showOsd(getString(R.string.live_no_channel), getString(R.string.live_osd_live), 1_800)
+            return
+        }
+        val next = LiveQueue.move(delta) ?: return
+        applyChannel(next)
+    }
+
+    /**
+     * 真正切到某个台。
+     *
+     * 先把 OSD 打出来再探测：换台这个动作要立刻有反馈，否则按下去像没反应。
+     * 探测（[LiveSourceProbe]）只做一件事 —— 在源里的前几路地址中挑一个活的，
+     * 免得每次都在死 IP 上先等满一个看门狗。
+     */
+    private fun applyChannel(channel: LiveChannel) {
+        val sources = channel.sources
+        if (sources.isEmpty()) return
+
+        val token = ++switchToken
+        liveTitle = channel.name
+        liveSources = sources
+        liveIndex = 0
+        liveUrl = sources.first()
+        liveRetries = 0
+        // 上一个台可能已经切到 libVLC：换台重新给 Exo 一次机会，它更省电
+        fellBack = false
+        osdHandler.removeCallbacks(liveWatchdog)
+        showOsd(
+            channel.name,
+            getString(R.string.live_switch_hint, LiveQueue.index + 1, LiveQueue.size),
+            LIVE_SWITCH_OSD_MS
+        )
+
+        // 后台已经把这个台备好了：直接交接，不再探测、不再新建播放器
+        if (promotePreloaded(channel)) {
+            Log.i(TAG, "换台 → ${channel.name}（${LiveQueue.index + 1}/${LiveQueue.size}）命中预加载")
+            return
+        }
+
+        Log.i(TAG, "换台 → ${channel.name}（${LiveQueue.index + 1}/${LiveQueue.size}）")
+        // 备的是别的台（或者干脆没备成）：留着只会白占一份解码器和带宽
+        resetPreload()
+        lifecycleScope.launch {
+            val url = LiveSourceProbe.firstPlayable(sources)
+            // 连着换了好几个台：这次的结果已经过期，别把画面抢回来
+            if (token != switchToken || isFinishing || isDestroyed) return@launch
+            liveUrl = url
+            liveIndex = sources.indexOf(url).coerceAtLeast(0)
+            startPlayer(Uri.parse(url), 0L)
+            scheduleWarmUp()
+        }
+    }
+
+    // ---------- 预加载 ----------
+
+    /**
+     * 备下一个台。
+     *
+     * 只在「已经稳定出画面」之后才排这一次：正在起播/重连时再开一个播放器，
+     * 只会跟正播的抢带宽和 CPU，反而把当前这一台拖得更慢。
+     */
+    private fun scheduleWarmUp() {
+        if (preloadOff) return
+        osdHandler.removeCallbacks(warmUpRunnable)
+        osdHandler.postDelayed(warmUpRunnable, WARM_UP_DELAY_MS)
+    }
+
+    private fun warmUpNeighbor() {
+        // 习惯上是「往下按」：先备下一个台；下个台就是当前台（只有一个台）时备上一个
+        val next = LiveQueue.peek(1) ?: return
+        warmUp(next)
+    }
+
+    /**
+     * 给某个台做预加载。
+     *
+     * 同一时刻只备一个：备两个就要两个额外解码器，这台电视（1.5G 内存）扛不住，
+     * 而用户真正会按到的也只有「下一个」。
+     */
+    private fun warmUp(channel: LiveChannel) {
+        if (preloadOff || isFinishing || isDestroyed) return
+        if (liveUrl == null) return
+        // 正在播的那个不用备
+        if (channel.key == LiveQueue.current()?.key) return
+        // 已经在备这个台（或它已经就绪）就不重复发起
+        if (preKey == channel.key && (preloading || preReady || prePlayer != null)) return
+
+        preKey = channel.key
+        preReady = false
+        preloading = true
+        val sources = channel.sources
+        if (sources.isEmpty()) {
+            resetPreload()
+            return
+        }
+        lifecycleScope.launch {
+            // 列表里连按几下会扫过一串台：等一小会儿再探，只备最后停住的那个
+            delay(PRELOAD_DEBOUNCE_MS)
+            if (preKey != channel.key) return@launch
+            val url = LiveSourceProbe.firstPlayable(sources)
+            if (isFinishing || isDestroyed) return@launch
+            // 这中间用户可能已经换到别的台：备好的东西没人要，直接丢掉
+            if (preKey != channel.key) return@launch
+            preparePreload(url)
+        }
+    }
+
+    /**
+     * 真正把预加载播放器拉起来。
+     *
+     * 视频轨保持打开、画面渲染到垫在底下的 [binding.preloadView]：
+     * 解码器全程是热的，交接时只要把输出表面换到主画面上。
+     * 之前试过「禁用视频轨只拉数据」，结果交接时重新启用视频轨会触发
+     * HLS 重新 prepare，等的时间和不预加载一样长——白备。
+     *
+     * 声音必须是 0：用户此刻还在听上一个台。
+     */
+    @OptIn(UnstableApi::class)
+    private fun preparePreload(url: String) {
+        releasePreload()
+        val exo = createPlayer(Uri.parse(url))
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .setForceHighestSupportedBitrate(true)
+            .setMaxVideoSize(1920, 1080)
+            .build()
+        exo.volume = 0f
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (prePlayer !== exo) return
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        preReady = true
+                        preloading = false
+                        preloadFailures = 0
+                        Log.i(TAG, "预加载就绪 ${url.take(110)}")
+                    }
+
+                    Player.STATE_ENDED -> resetPreload()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (prePlayer !== exo) return
+                // 落到直播窗口后面是这类源的常态：拽回直播边缘继续备着，不算失败。
+                // 不处理的话，备好的台会在用户按键之前就悄悄死掉，预加载等于白做
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    Log.w(TAG, "预加载落到直播窗口后面，拽回边缘继续")
+                    exo.seekToDefaultPosition()
+                    exo.prepare()
+                    return
+                }
+                preloadFailures++
+                Log.w(TAG, "预加载失败($preloadFailures) ${error.errorCodeName}，退回按需建播放器")
+                resetPreload()
+                // 连着几次都备不起来，说明这台机器撑不住双实例：以后别再试了
+                if (preloadFailures >= MAX_PRELOAD_FAILURES) preloadOff = true
+            }
+        })
+        prePlayer = exo
+        preUrl = url
+        // 画面渲染到垫底的那块预览区：全程解码，交接时才把表面挪到主画面
+        binding.preloadView.player = exo
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.prepare()
+        exo.playWhenReady = true
+        Log.i(TAG, "预加载 ${url.take(110)}")
+    }
+
+    /**
+     * 把备好的播放器交接成正在播的那个。
+     *
+     * 交接只做两件事：输出表面从垫底的预览区挪到主画面、音量打开。
+     * 解码器和缓冲都是热的，画面几乎立刻接上——这是预加载能「零等待」的全部原因。
+     *
+     * @return true 表示这次换台不需要再探测/新建播放器了
+     */
+    @OptIn(UnstableApi::class)
+    private fun promotePreloaded(channel: LiveChannel): Boolean {
+        val exo = prePlayer ?: return false
+        if (!preReady || preKey != channel.key) return false
+        val url = preUrl ?: return false
+
+        val old = player
+        // 交接后这一段就归正播所有：清掉预加载的标记，避免被当成「还有备好的」
+        prePlayer = null
+        preKey = null
+        preUrl = null
+        preReady = false
+        preloading = false
+
+        player = exo
+        liveUrl = url
+        liveIndex = channel.sources.indexOf(url).coerceAtLeast(0)
+        lastUri = Uri.parse(url)
+        vlcEnded = false
+        binding.error.isVisible = false
+        // 先摘掉预览区的表面、再挂到主画面：顺序反了会被 PlayerView.setPlayer(null)
+        // 把刚挂上的表面又清掉
+        binding.preloadView.player = null
+        binding.playerView.player = exo
+        attachLiveListener(exo)
+        exo.volume = 1f
+        exo.setPlaybackSpeed(speed)
+        // 备好的台可能已经落到了直播窗口后面（预加载会自愈，但可能刚好赶在交接前）：
+        // 交接时拽回边缘，保证按下去立刻有画面
+        if (exo.currentPosition < 0) {
+            Log.w(TAG, "预加载的台落后于直播窗口，交接前先拽回边缘")
+            exo.seekToDefaultPosition()
+            exo.prepare()
+        }
+        exo.playWhenReady = true
+        // 旧的这个台要立刻让出解码器，否则新画面会卡在「有声音没图像」
+        old?.let {
+            it.playWhenReady = false
+            it.release()
+        }
+        osdHandler.removeCallbacks(liveWatchdog)
+        osdHandler.postDelayed(liveWatchdog, LIVE_START_TIMEOUT_MS)
+        scheduleWarmUp()
+        return true
+    }
+
+    /**
+     * 交接过来的播放器要补一份监听：预加载阶段它什么都不用管，
+     * 一旦变成「正在播」，看门狗、重连、记住可用源这些就得照常生效。
+     */
+    private fun attachLiveListener(exo: ExoPlayer) {
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                Log.i(
+                    TAG,
+                    "播放状态=${stateName(playbackState)} isPlaying=${exo.isPlaying} " +
+                        "pos=${exo.currentPosition} dur=${exo.duration}"
+                )
+                if (player !== exo) return
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        osdHandler.removeCallbacks(liveWatchdog)
+                        liveRetries = 0
+                        val okUrl = liveUrl
+                        val okTitle = liveTitle
+                        if (okUrl != null && okTitle != null) {
+                            ServiceLocator.appScope.launch(Dispatchers.IO) {
+                                ServiceLocator.settings.rememberLiveSource(okTitle, okUrl)
+                            }
+                        }
+                        showOsd(
+                            liveTitle ?: getString(R.string.live_title),
+                            getString(R.string.live_osd_live),
+                            2_200
+                        )
+                        // 画面稳住了才开始备下一个台
+                        scheduleWarmUp()
+                    }
+
+                    // 直播的 ENDED 是「这路流没了」
+                    Player.STATE_ENDED -> reconnectLive()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (player !== exo) return
+                Log.e(TAG, "播放错误 code=${error.errorCodeName} ${error.message}", error)
+                if (recoverBehindLiveWindow(exo, error)) return
+                reconnectLive()
+            }
+        })
+    }
+
+    /**
+     * 直播「进度落到窗口后面」的快速恢复。
+     *
+     * 免费 IPTV 的 HLS 切片时间戳很乱，播一两分钟就会撞上这个错——
+     * 走常规重连要等 2.5 秒再整个重建播放器，而 ExoPlayer 官方给的处理
+     * 就是「拽回直播边缘重新 prepare」，几百毫秒内画面就回来了。
+     */
+    private fun recoverBehindLiveWindow(exo: ExoPlayer, error: PlaybackException): Boolean {
+        if (error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return false
+        Log.w(TAG, "直播进度落到窗口后面，拽回直播边缘")
+        exo.seekToDefaultPosition()
+        exo.prepare()
+        return true
+    }
+
+    private fun releasePreload() {
+        prePlayer?.let {
+            it.playWhenReady = false
+            it.release()
+        }
+        prePlayer = null
+        binding.preloadView.player = null
+        preReady = false
+        preloading = false
+    }
+
+    /** 丢掉预加载状态但不清 [preKey]（用于「这个台备不出来」） */
+    private fun resetPreload() {
+        releasePreload()
+        preKey = null
+        preUrl = null
+    }
+
+    // ---------- 频道浮层 ----------
+
+    /**
+     * 呼出频道列表。
+     *
+     * 全屏看的时候不跳页面：列表从左边滑出来压在画面上，选完立刻接着看。
+     * 数据来自 [LiveQueue]（直播页起播时写进去的当前分组），不重新读一遍 m3u。
+     */
+    private fun showChannelPanel() {
+        if (panelShown) return
+        if (!LiveQueue.isActive()) {
+            showOsd(getString(R.string.live_no_channel), getString(R.string.live_osd_live), 1_800)
+            return
+        }
+
+        val channels = LiveQueue.all()
+        val rows = channels.mapIndexed { index, channel ->
+            LiveRow(channel, index + 1, false)
+        }
+        binding.panelTitle.text = LiveQueue.groupName.ifBlank { getString(R.string.live_title) }
+        binding.panelCount.text = getString(R.string.live_count, channels.size)
+        binding.channelPanel.isVisible = true
+        panelShown = true
+        binding.osd.isVisible = false
+        osdHandler.removeCallbacks(hideOsd)
+
+        panelAdapter.submitList(rows) {
+            val position = LiveQueue.index.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+            panelAdapter.setPlaying(LiveQueue.current()?.key)
+            binding.panelList.scrollToPosition(position)
+            binding.panelList.post {
+                (binding.panelList.layoutManager as? LinearLayoutManager)
+                    ?.findViewByPosition(position)?.requestFocus()
+            }
+        }
+    }
+
+    private fun hideChannelPanel() {
+        if (!panelShown) return
+        binding.channelPanel.isVisible = false
+        panelShown = false
+        binding.root.requestFocus()
+    }
+
+    private fun playFromPanel(channel: LiveChannel) {
+        val position = LiveQueue.positionOf(channel.key)
+        if (position >= 0) LiveQueue.set(LiveQueue.all(), position, LiveQueue.groupName)
+        applyChannel(channel)
     }
 
     /**
@@ -427,6 +858,12 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun switchToNextSource(): Boolean {
         if (liveIndex + 1 >= liveSources.size) return false
+        // 一路试到头也不是办法：一份聚合源里同台能挂 20 个地址，大部分是不通的境外 IP，
+        // 每个等 10 秒看门狗就是三分多钟。试够这么多个就认这个台放不出来。
+        if (liveIndex + 1 >= MAX_SOURCE_TRIES) {
+            Log.w(TAG, "已试 $MAX_SOURCE_TRIES 个源都没画面，放弃这个台")
+            return false
+        }
         liveIndex++
         val next = liveSources[liveIndex]
         liveUrl = next
@@ -469,11 +906,14 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 造一个播放器实例。
+     *
+     * 抽出来是给预加载用的：预加载和正播必须用同一套 DataSource 配置，
+     * 否则「预加载能拉、切过去却 403」这种问题会很难查。两边共用一份配置就没有这种可能。
+     */
     @OptIn(UnstableApi::class)
-    private fun startPlayer(uri: Uri, positionMs: Long) {
-        releasePlayer()
-        lastUri = uri
-        vlcEnded = false
+    private fun createPlayer(uri: Uri): ExoPlayer {
         // 一套 DataSource 同时服务 file:// 和 http(s)://：
         // DefaultDataSource 按 scheme 分发，底层 http 工厂统一带 UA —— 部分网盘（阿里云盘等）
         // 会校验 UA，不带直接 403；setAllowCrossProtocolRedirects 用于 http → https 的 CDN 跳转。
@@ -485,7 +925,7 @@ class PlayerActivity : AppCompatActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(httpHeaders)
 
-        val exo = ExoPlayer.Builder(this)
+        return ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 // 直播源九成是 HLS，且地址常常没有 .m3u8 后缀，必须显式给 HLS 工厂
                 if (isHlsLive(uri)) {
@@ -496,6 +936,14 @@ class PlayerActivity : AppCompatActivity() {
                 }
             )
             .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun startPlayer(uri: Uri, positionMs: Long) {
+        releasePlayer()
+        lastUri = uri
+        vlcEnded = false
+        val exo = createPlayer(uri)
         player = exo
         binding.playerView.player = exo
         binding.error.isVisible = false
@@ -518,12 +966,22 @@ class PlayerActivity : AppCompatActivity() {
                         if (liveUrl != null) {
                             osdHandler.removeCallbacks(liveWatchdog)
                             liveRetries = 0
+                            // 记住这一路：下次看这个台直接从它开始，不用再把死地址试一遍
+                            val okUrl = liveUrl
+                            val okTitle = liveTitle
+                            if (okUrl != null && okTitle != null) {
+                                ServiceLocator.appScope.launch(Dispatchers.IO) {
+                                    ServiceLocator.settings.rememberLiveSource(okTitle, okUrl)
+                                }
+                            }
                             showOsd(
                                 liveTitle ?: getString(R.string.live_title),
                                 getString(R.string.live_osd_live),
                                 2_200
                             )
                         }
+                        // 画面稳住了才开始备下一个台：起播阶段抢带宽只会拖慢当前这一台
+                        if (liveUrl != null) scheduleWarmUp()
                         val duration = exo.duration
                         // 老数据可能没探测过时长（durationMs = 0），resumePositionOf 判不出片尾。
                         // 拿到真实时长后补一道：起播位置距结尾不足 TAIL_GUARD_MS 就从头重放。
@@ -579,6 +1037,12 @@ class PlayerActivity : AppCompatActivity() {
                     "视频尺寸=${videoSize.width}x${videoSize.height} " +
                         "codec=${exo.videoFormat?.codecs} sampleMime=${exo.videoFormat?.sampleMimeType}"
                 )
+                // 解码器已经吐出画面：起播看门狗的使命到此为止。
+                // 不撤的话会出现「画面已经出来了，看门狗还把它当失败切到下一个源」——
+                // 用户眼睁睁看着有了的台又被换掉。
+                if (liveUrl != null && videoSize.width > 0 && videoSize.height > 0) {
+                    osdHandler.removeCallbacks(liveWatchdog)
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -586,6 +1050,9 @@ class PlayerActivity : AppCompatActivity() {
 
                 // 直播：任何错误都先当作断流处理，不弹错误页
                 if (liveUrl != null) {
+                    // 落到直播窗口后面不用重连：这类免费源的切片时间戳很乱，
+                    // 播一会儿就会「进度比服务端窗口还旧」，把播放位置拽回直播边缘就好
+                    if (recoverBehindLiveWindow(exo, error)) return
                     reconnectLive()
                     return
                 }
@@ -627,6 +1094,11 @@ class PlayerActivity : AppCompatActivity() {
         // 之前的字幕字号/描边/位置在电视上实在难看，不如没有。
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            // 直播画质：不让播放器为了省带宽挑低码率变体。
+            // HLS 多码率源在 Wi-Fi 抖一下就会降到 360p，而且常常再也不升回来 ——
+            // 表现就是「看着看着变糊了」。1080p 是这台电视的输出上限，再高的变体没意义。
+            .setForceHighestSupportedBitrate(liveUrl != null)
+            .setMaxVideoSize(1920, 1080)
             .build()
         exo.prepare()
         exo.setPlaybackSpeed(speed)
@@ -910,12 +1382,29 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val down = event.action == KeyEvent.ACTION_DOWN
+
+        // 浮层开着：方向键、OK 全部交给列表自己处理，只有返回键负责收起。
+        // 不在这里放行的话，上下键会被下面的「换台」分支吃掉，列表根本动不了。
+        if (panelShown) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (down) hideChannelPanel()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         when (event.keyCode) {
+            // 有的遥控器 OK 键发 ENTER 而不是 DPAD_CENTER，两个都得认
             KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 // 只在第一下响应：长按会连续补发 down（repeatCount 递增），
                 // 否则按住 OK 会疯狂暂停/播放，画面一直在闪。
-                if (down && event.repeatCount == 0) togglePlay()
+                if (down && event.repeatCount == 0) {
+                    // 直播里 OK 是「叫出频道列表」：全屏看的时候随时能换台，
+                    // 又不用退回列表页把画面扔掉
+                    if (liveUrl != null) showChannelPanel() else togglePlay()
+                }
                 return true
             }
 
@@ -975,16 +1464,10 @@ class PlayerActivity : AppCompatActivity() {
                 return true
             }
 
-            // 上 / 下切换播放速度（直播不适用）
+            // 上 / 下：直播是换台，点播是变速
             KeyEvent.KEYCODE_DPAD_UP -> {
                 if (liveUrl != null) {
-                    if (down && event.repeatCount == 0) {
-                        showOsd(
-                            getString(R.string.live_osd_no_speed),
-                            getString(R.string.live_osd_live),
-                            1_600
-                        )
-                    }
+                    if (down && event.repeatCount == 0) switchLiveChannel(-1)
                     return true
                 }
                 if (down) changeSpeed(1)
@@ -993,13 +1476,7 @@ class PlayerActivity : AppCompatActivity() {
 
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (liveUrl != null) {
-                    if (down && event.repeatCount == 0) {
-                        showOsd(
-                            getString(R.string.live_osd_no_speed),
-                            getString(R.string.live_osd_live),
-                            1_600
-                        )
-                    }
+                    if (down && event.repeatCount == 0) switchLiveChannel(1)
                     return true
                 }
                 if (down) changeSpeed(-1)
@@ -1125,6 +1602,8 @@ class PlayerActivity : AppCompatActivity() {
         super.onStop()
         savePosition()
         if (!isChangingConfigurations) {
+            osdHandler.removeCallbacks(warmUpRunnable)
+            releasePreload()
             releasePlayer()
             WatchController.setPlaying(false)
             WatchTimerService.stopIfIdle(this)
@@ -1135,6 +1614,8 @@ class PlayerActivity : AppCompatActivity() {
         progressJob?.cancel()
         osdHandler.removeCallbacks(hideOsd)
         osdHandler.removeCallbacks(liveWatchdog)
+        osdHandler.removeCallbacks(warmUpRunnable)
+        releasePreload()
         releasePlayer()
         super.onDestroy()
     }
@@ -1174,8 +1655,23 @@ class PlayerActivity : AppCompatActivity() {
         /** 换源的等待：手上这个地址已经不行了，只留一点时间让 OSD 提示被看见 */
         private const val LIVE_SWITCH_DELAY_MS = 600L
 
+        /** 换台后 OSD 停留多久：太长会挡住画面，太短看不清第几个台 */
+        private const val LIVE_SWITCH_OSD_MS = 2_200L
+
         /** 起播看门狗：连上了却一直不吐切片，超过这个时间就当这个源不行 */
         private const val LIVE_START_TIMEOUT_MS = 10_000L
+
+        /** 一个台最多试几路镜像：再多只是在死地址上耗时间 */
+        private const val MAX_SOURCE_TRIES = 8
+
+        /** 画面出来多久之后开始备下一个台：留一点缓冲，别和当前这台的起播抢带宽 */
+        private const val WARM_UP_DELAY_MS = 1_500L
+
+        /** 预加载连续失败几次就彻底关掉：说明这台电视撑不住两个播放器 */
+        private const val MAX_PRELOAD_FAILURES = 3
+
+        /** 预加载的防抖：列表里扫过一串台时，只留最后停住的那个 */
+        private const val PRELOAD_DEBOUNCE_MS = 320L
 
         /** 慢放 → 常速 → 加速。索引 2 即 1.0x */
         private val SPEEDS = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)

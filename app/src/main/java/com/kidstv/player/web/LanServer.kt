@@ -324,6 +324,7 @@ class LanServer(
             .put("url", live.url)
             .put("mode", live.mode.key)
             .put("enabled", live.enabled)
+            .put("autoStart", live.autoStart)
             .put("usable", live.usable)
             .put("imported", imported)
     }
@@ -350,11 +351,17 @@ class LanServer(
         val config = LiveConfig(
             url = form["url"]?.trim() ?: old.url,
             mode = mode,
-            enabled = form.boolOr("enabled", old.enabled)
+            enabled = form.boolOr("enabled", old.enabled),
+            // 网页端每次都把勾选状态带上来，缺省沿用旧值（老页面没有这个字段）
+            autoStart = form.boolOr("autoStart", old.autoStart)
         )
         settings.saveLive(config)
         ServiceLocator.live.invalidate()
-        Log.i(TAG, "网页端更新直播源：mode=${config.mode.key} url=${config.url} enabled=${config.enabled}")
+        Log.i(
+            TAG,
+            "网页端更新直播源：mode=${config.mode.key} url=${config.url} " +
+                "enabled=${config.enabled} autoStart=${config.autoStart}"
+        )
         JSONObject().put("ok", true).put("live", buildLiveState())
     }
 

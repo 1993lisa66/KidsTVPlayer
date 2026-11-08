@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 底部信息条的底：下深上透，字压在画面上也能读清 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="90"
+        android:startColor="#00FFFFFF"
+        android:centerColor="#88080B14"
+        android:endColor="#D9080B14" />
+</shape>

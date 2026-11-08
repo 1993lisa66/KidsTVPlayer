@@ -1,25 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     频道行：台标 · 台名 · 收藏。
-    台标位一列两用 —— 有台标显示台标，没有就退回显示频道号（参考图里就是
-    「TVB PLUS 前面是 102」这种排法），不留一块空白。
+    台标位一列两用 —— 有台标显示台标，没有就退回显示频道号，不留一块空白。
     子 View 全部 duplicateParentState：焦点在整行上，文字和心形要跟着一起变色。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="54dp"
+    android:layout_height="52dp"
     android:background="@drawable/bg_live_row"
     android:clickable="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="20dp"
-    android:paddingEnd="22dp">
+    android:paddingStart="12dp"
+    android:paddingEnd="14dp">
 
     <FrameLayout
-        android:layout_width="112dp"
-        android:layout_height="34dp">
+        android:layout_width="64dp"
+        android:layout_height="32dp">
 
         <ImageView
             android:id="@+id/logo"
@@ -39,7 +38,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:textColor="@color/live_row_text_dim"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -51,15 +50,15 @@
         android:duplicateParentState="true"
         android:ellipsize="end"
         android:maxLines="1"
-        android:paddingStart="20dp"
-        android:paddingEnd="16dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="8dp"
         android:textColor="@color/live_row_text"
-        android:textSize="18sp" />
+        android:textSize="17sp" />
 
     <ImageView
         android:id="@+id/favorite"
-        android:layout_width="26dp"
-        android:layout_height="26dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:contentDescription="@string/live_favorite"
         android:duplicateParentState="true"
         android:src="@drawable/ic_heart_outline" />

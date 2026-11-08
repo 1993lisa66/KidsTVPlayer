@@ -32,33 +32,61 @@ data class LiveRow(
  *
  * 台标位和频道号共用一列：有台标就显示台标，没有就把序号顶上去，
  * 不留一块空白，也不会出现「一列台标一列数字」的重复占位。
+ *
+ * 焦点变化会回调 [onPreview]：右边预览窗跟着换台，用户不用按 OK 就知道这个台是什么画面。
  */
 class LiveChannelAdapter(
     private val onPlay: (LiveChannel) -> Unit,
-    private val onToggleFavorite: (LiveChannel) -> Unit
+    private val onToggleFavorite: (LiveChannel) -> Unit,
+    private val onPreview: (LiveChannel) -> Unit
 ) : ListAdapter<LiveRow, LiveChannelAdapter.VH>(DIFF) {
 
-    /** 上次起播的台，回来时那一行留个半透明底，方便知道刚才看的是哪个 */
+    /** 上次起播 / 正在预览的台，那一行留个半透明底，方便知道刚才看的是哪个 */
     var playingKey: String? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            notifyDataSetChanged()
-        }
+        private set
+
+    /**
+     * 只刷选中态，不动图片。
+     *
+     * 换台时如果整表重绑（notifyDataSetChanged），焦点会掉一次 ——
+     * 遥控器上表现为「按一下上下，高亮跳回列表顶部」。
+     */
+    fun setPlaying(key: String?) {
+        if (playingKey == key) return
+        val previous = playingKey
+        playingKey = key
+        indexOf(previous)?.let { notifyItemChanged(it, PAYLOAD_SELECTION) }
+        indexOf(key)?.let { notifyItemChanged(it, PAYLOAD_SELECTION) }
+    }
+
+    private fun indexOf(key: String?): Int? {
+        if (key == null) return null
+        val position = currentList.indexOfFirst { it.channel.key == key }
+        return position.takeIf { it >= 0 }
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemLiveChannelBinding.inflate(
             LayoutInflater.from(parent.context), parent, false
         )
-        return VH(binding, onPlay, onToggleFavorite)
+        return VH(binding, onPlay, onToggleFavorite, onPreview)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) {
+            holder.bind(getItem(position))
+        } else {
+            holder.applySelection(getItem(position))
+        }
+    }
+
     inner class VH(
         private val binding: ItemLiveChannelBinding,
         private val onPlay: (LiveChannel) -> Unit,
-        private val onToggleFavorite: (LiveChannel) -> Unit
+        private val onToggleFavorite: (LiveChannel) -> Unit,
+        private val onPreview: (LiveChannel) -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private var row: LiveRow? = null
@@ -69,19 +97,24 @@ class LiveChannelAdapter(
 
             binding.name.text = channel.name
             bindLogo(channel, item.number)
-
-            binding.root.isSelected = channel.key == playingKey
+            applySelection(item)
 
             binding.root.setOnClickListener { onPlay(channel) }
-            // 遥控器没有「右键菜单」，收藏放到长按 OK 上：短按起播，长按收/取消
+            // 遥控器没有「右键菜单」，收藏放到长按 OK 上：短按全屏，长按收/取消
             binding.root.setOnLongClickListener {
                 onToggleFavorite(channel)
                 true
             }
             binding.root.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
                 paintHeart(hasFocus)
+                if (hasFocus) onPreview(channel)
             }
             paintHeart(binding.root.hasFocus())
+        }
+
+        fun applySelection(item: LiveRow) {
+            row = item
+            binding.root.isSelected = item.channel.key == playingKey
         }
 
         /**
@@ -114,8 +147,8 @@ class LiveChannelAdapter(
             Glide.with(binding.logo)
                 .load(local ?: logo)
                 .fitCenter()
-                // 112dp × 34dp 在电视上约 224×68 像素，按这个尺寸解码就够
-                .override(240, 76)
+                // 64dp × 32dp 在电视上约 128×64 像素，按这个尺寸解码就够
+                .override(160, 80)
                 .dontAnimate()
                 // Glide 自己的磁盘缓存也留着：本地缓存还没落盘时，
                 // 同一张图短时间内重复出现（换分组来回切）不必再发请求
@@ -153,5 +186,7 @@ class LiveChannelAdapter(
             override fun areContentsTheSame(oldItem: LiveRow, newItem: LiveRow): Boolean =
                 oldItem == newItem
         }
+
+        const val PAYLOAD_SELECTION = "selection"
     }
 }

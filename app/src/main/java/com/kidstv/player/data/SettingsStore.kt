@@ -115,6 +115,7 @@ class SettingsStore(private val context: Context) {
             p[LIVE_URL] = config.normalizedUrl
             p[LIVE_MODE] = config.mode.key
             p[LIVE_ENABLED] = config.enabled
+            p[LIVE_AUTO_START] = config.autoStart
         }
     }
 
@@ -142,11 +143,38 @@ class SettingsStore(private val context: Context) {
         return added
     }
 
+    /**
+     * 记住「这个台哪个地址真的出过画面」。
+     *
+     * 聚合源里同一个台挂着十几二十个地址，大半是不通的境外 IP：每次起播都从
+     * 第一个开始试，就要先等满一个看门狗（10 秒）才肯换 —— 天天看同一个台，
+     * 天天白等。播放页在真的出画面（READY）时记一条，下次起播优先用它。
+     *
+     * 元素格式是 `台名\u0000地址`，一个台只留最后一条。
+     */
+    suspend fun liveGoodSources(): Set<String> =
+        context.dataStore.data.map { it[LIVE_GOOD_SOURCES] ?: emptySet() }.first()
+
+    suspend fun rememberLiveSource(channelName: String, url: String) {
+        if (channelName.isBlank() || url.isBlank()) return
+        context.dataStore.edit { p ->
+            val current = p[LIVE_GOOD_SOURCES] ?: emptySet()
+            val entry = channelName + GOOD_SOURCE_SEP + url
+            if (entry in current) return@edit
+            val kept = current.filterNot { it.substringBefore(GOOD_SOURCE_SEP) == channelName }
+            p[LIVE_GOOD_SOURCES] = (kept + entry)
+                .toList()
+                .takeLast(MAX_GOOD_SOURCES)
+                .toSet()
+        }
+    }
+
     private fun Preferences.toLive(): LiveConfig = LiveConfig(
         url = this[LIVE_URL] ?: "",
         // 老配置里没有这个 key，[LiveMode.of] 会回落到「订阅地址」
         mode = LiveMode.of(this[LIVE_MODE]),
-        enabled = this[LIVE_ENABLED] ?: false
+        enabled = this[LIVE_ENABLED] ?: false,
+        autoStart = this[LIVE_AUTO_START] ?: false
     )
 
     suspend fun markRemoteSynced(at: Long = System.currentTimeMillis()) {
@@ -323,8 +351,20 @@ class SettingsStore(private val context: Context) {
         /** 直播源来路：url（订阅地址）/ file（网页端导入的 m3u）。缺省回落到 url */
         private val LIVE_MODE = stringPreferencesKey("live_mode")
 
+        /** 打开应用直接进直播（家长在网页端自己开，默认关） */
+        private val LIVE_AUTO_START = booleanPreferencesKey("live_auto_start")
+
         /** 收藏的频道，元素是「分组/台名」 */
         private val LIVE_FAVORITES = stringSetPreferencesKey("live_favorites")
+
+        /** 每个台最近一次真的出过画面的地址，元素是「台名\u0000地址」 */
+        private val LIVE_GOOD_SOURCES = stringSetPreferencesKey("live_good_sources")
+
+        /** 台名和地址的分隔符：地址里不可能出现 NUL，用它拼起来最省事 */
+        private const val GOOD_SOURCE_SEP = '\u0000'
+
+        /** 最多记这么多个台，超出按写入顺序淘汰最老的 */
+        private const val MAX_GOOD_SOURCES = 300
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
