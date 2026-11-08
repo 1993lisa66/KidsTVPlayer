@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,6 +54,23 @@ class KidsTvApp : Application() {
                     runCatching { ServiceLocator.scraper.scrapePending() }
                 }
             }.onFailure { Log.w("KidsTV", "网盘自动同步跳过：${it.message}") }
+        }
+
+        // 观看记录只保留最近 7 天：每次冷启动清一次过期的。
+        //
+        // 历史存在 media_item 的 positionMs / lastPlayedAt 上，没有独立表，
+        // 所以清的是这两个字段而不是行 —— 海报墙的内容不能因为「一周没看」就消失。
+        // 放 IO 里跑：一条 UPDATE，不参与冷启动关键路径。
+        ServiceLocator.appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val expired = ServiceLocator.repository.expireHistory()
+                if (expired > 0) {
+                    Log.i(
+                        "KidsTV",
+                        "已清理 $expired 条超过 ${MediaRepository.HISTORY_RETENTION_DAYS} 天的观看记录"
+                    )
+                }
+            }.onFailure { Log.w("KidsTV", "历史清理失败：${it.message}") }
         }
 
         // 旧版本把「播完」的位置（= 片尾）存进了 positionMs，这些条目再点开会一闪就退出。

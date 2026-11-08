@@ -30,7 +30,7 @@
 
     <string name="history_title">播放历史</string>
     <string name="history_hint">OK 继续播放 · 长按 OK 删除这条记录</string>
-    <string name="history_count">最近 %1$d 条</string>
+    <string name="history_count">最近 %1$d 天 · %2$d 条</string>
     <string name="history_finished">已看完</string>
     <string name="history_watched_all">已看完 · 下次从头播放</string>
     <string name="history_empty">还没有播放记录</string>

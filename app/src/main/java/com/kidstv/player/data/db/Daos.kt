@@ -414,6 +414,27 @@ interface MediaDao {
     @Query("UPDATE media_item SET positionMs = 0, lastPlayedAt = 0 WHERE id = :id")
     suspend fun clearHistory(id: Long)
 
+    /**
+     * 清掉过期的观看记录。
+     *
+     * 历史没有独立表，就是 media_item 上的 positionMs + lastPlayedAt 两个字段，
+     * 所以「删历史」只能是清字段，不能删行 —— 条目本身是海报墙的内容，删了会缺集。
+     *
+     * 两个字段一起清（与 clearHistory 一致）：过期的那一集回到「没看过」，下次从头播。
+     * 只清 lastPlayedAt 的话，卡片会显示「看到一半」但历史页里没有这条，前后矛盾；
+     * 而且「已看 N 集」的统计是由这两列推出来的，只清一半会算错。
+     *
+     * @param before 早于这个毫秒时间戳的记录视为过期
+     * @return 受影响的行数，0 表示没有需要清的
+     */
+    @Query(
+        """
+        UPDATE media_item SET positionMs = 0, lastPlayedAt = 0
+        WHERE lastPlayedAt > 0 AND lastPlayedAt < :before
+        """
+    )
+    suspend fun expireHistory(before: Long): Int
+
     @Query("UPDATE media_item SET durationMs = :durationMs WHERE id = :id")
     suspend fun updateDuration(id: Long, durationMs: Long)
 

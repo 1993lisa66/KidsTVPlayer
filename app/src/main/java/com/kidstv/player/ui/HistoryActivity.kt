@@ -10,16 +10,21 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
+import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.databinding.ActivityHistoryBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 播放历史：最近 40 条，含已看完的。
+ * 播放历史：最近 7 天、最多 40 条，含已看完的。
  *
  * 以前只有首页那一张「继续观看」卡，等于只记得最近一部片子——孩子看了几集汪汪队
  * 再去看别的，之前那部的进度就再也找不回来了。这里把记录摊开成列表：
  * OK 继续播放、长按 OK 删除单条（只清记录，不删文件）。
+ *
+ * 超过 [MediaRepository.HISTORY_RETENTION_DAYS] 天的记录会被清掉（每次冷启动一次，
+ * 进这个页面再补一次），所以列表里的条目都是"这周看的"。
  */
 class HistoryActivity : AppCompatActivity() {
 
@@ -42,6 +47,13 @@ class HistoryActivity : AppCompatActivity() {
         // 与首页同理：列表频繁刷新时条目动画会让封面闪
         binding.list.itemAnimator = null
 
+        // 冷启动已经清过一次，但电视盒子常年待机、进程可能好几天不退出，
+        // 这里再清一次，保证「打开历史页看到的都是一周内的」。
+        // 幂等且极快（一条 UPDATE），放在 observe 之前，避免先闪一下过期条目。
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { ServiceLocator.repository.expireHistory() }
+        }
+
         observe()
     }
 
@@ -50,7 +62,11 @@ class HistoryActivity : AppCompatActivity() {
             ServiceLocator.repository.observeHistory().collect { list ->
                 adapter.submitList(list)
                 binding.count.text =
-                    if (list.isEmpty()) "" else getString(R.string.history_count, list.size)
+                    if (list.isEmpty()) "" else getString(
+                        R.string.history_count,
+                        MediaRepository.HISTORY_RETENTION_DAYS,
+                        list.size
+                    )
                 binding.empty.isVisible = list.isEmpty()
                 binding.list.isVisible = list.isNotEmpty()
 

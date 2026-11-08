@@ -1,5 +1,6 @@
 package com.kidstv.player.data
 
+import android.util.Log
 import com.kidstv.player.data.alist.AlistPath
 import com.kidstv.player.data.db.CollectionDao
 import com.kidstv.player.data.db.CollectionEntity
@@ -32,6 +33,22 @@ class MediaRepository(
 
     /** 从历史里删一条（只清这条的进度与播放时间，不动文件） */
     suspend fun clearHistory(id: Long) = mediaDao.clearHistory(id)
+
+    /**
+     * 清理超过保留期的观看记录，返回清掉的条数。
+     *
+     * 时间基准取 [System.currentTimeMillis]。电视开机时如果还没同步到网络时间，
+     * 系统时钟可能停在 1970 或一个错乱的未来值 —— 未来值会把整库历史一次清光，
+     * 所以先卡一个合理区间，不合理就跳过，等下次冷启动再试。
+     */
+    suspend fun expireHistory(now: Long = System.currentTimeMillis()): Int {
+        if (now < EARLIEST_SANE_NOW_MS || now > LATEST_SANE_NOW_MS) {
+            Log.w(TAG, "系统时间异常（$now），本次跳过历史清理")
+            return 0
+        }
+        val cutoff = now - HISTORY_RETENTION_DAYS * DAY_MS
+        return mediaDao.expireHistory(cutoff)
+    }
 
     fun observeEpisodes(collectionId: Long): Flow<List<MediaItemEntity>> =
         mediaDao.observeByCollection(collectionId)
@@ -302,5 +319,22 @@ class MediaRepository(
     companion object {
         /** 历史页最多显示多少条：够孩子回顾一周，又不至于让列表滚到天边 */
         const val HISTORY_LIMIT = 40
+
+        /**
+         * 观看记录只保留最近几天。
+         *
+         * 与 [HISTORY_LIMIT] 不同的是，这个是「数据真的被清掉」：超过 7 天的条目
+         * 在冷启动时清空进度与播放时间，回到「没看过」的状态。
+         * 孩子一周没看的动画，卡片上不该继续挂着「12:34 / 24:10」。
+         */
+        const val HISTORY_RETENTION_DAYS = 7
+
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+        /** 系统时钟的合理区间：早于 2025 或晚于 2100 都当成没同步，跳过清理 */
+        private const val EARLIEST_SANE_NOW_MS = 1_735_689_600_000L
+        private const val LATEST_SANE_NOW_MS = 4_102_444_800_000L
+
+        private const val TAG = "MediaRepository"
     }
 }
