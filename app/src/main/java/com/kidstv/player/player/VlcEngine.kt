@@ -7,9 +7,7 @@ import android.view.ViewGroup
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
-import java.io.File
 
 /**
  * libVLC 兜底内核。
@@ -39,10 +37,6 @@ class VlcEngine(
     /** 已经播放过一帧：用于区分「真正的 EndReached」和起播失败 */
     private var started = false
 
-    /** 有没有可用字幕轨（内嵌 + 已加载的外挂） */
-    val hasSubtitleTracks: Boolean
-        get() = player?.spuTracks?.any { it.id >= 0 } == true
-
     val isPlaying: Boolean get() = player?.isPlaying == true
 
     val positionMs: Long
@@ -61,9 +55,10 @@ class VlcEngine(
     /**
      * 起播。
      *
-     * @param subtitle 外挂字幕文件；null 表示没有。内嵌字幕 VLC 自己会认。
+     * 字幕整体关闭：不挂字幕 surface、不加载外挂、并把内嵌字幕轨置为不可用。
+     * 之前接过字幕，实机效果（字号/描边/位置）不可接受，已整体移除。
      */
-    fun play(uri: Uri, startPositionMs: Long, subtitle: File?, speed: Float) {
+    fun play(uri: Uri, startPositionMs: Long, speed: Float) {
         release()
         started = false
         pendingSeekMs = startPositionMs.coerceAtLeast(0L)
@@ -91,10 +86,9 @@ class VlcEngine(
             view,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
-        // subtitles=true：让 VLC 额外挂一层字幕 surface。
-        // 传 false 时内嵌字幕只画在视频帧里，外挂 ASS 的定位/描边会失效，
-        // 官方 demo 也是 true（ENABLE_SUBTITLES）。
-        runCatching { mp.attachViews(view, null, true, false) }
+        // 第三个参数是「要不要额外挂字幕 surface」，字幕已整体移除，这里传 false，
+        // 只保留 libVLC 自己的画面层，少一层合成也少一处兼容问题。
+        runCatching { mp.attachViews(view, null, false, false) }
             .onFailure { Log.e(TAG, "attachViews 失败：${it.message}", it) }
 
         mp.setEventListener { event ->
@@ -126,35 +120,19 @@ class VlcEngine(
         }
         // 先试硬解（能硬解就省 CPU），VLC 内部失败会自动退回软解
         runCatching { media.setHWDecoderEnabled(true, false) }
+        // 内嵌字幕轨一并关掉：容器里带的字幕会被 libVLC 默认渲染，
+        // 效果同样不可控，直接在最前面禁掉
+        runCatching { media.addOption(":no-spu") }
         playerMedia(mp, media)
         media.release()
 
         mp.rate = speed.coerceIn(0.25f, 4f)
         mp.play()
-
-        // 本地字幕：addSlave 比 media option 更可靠（远端 uri 的 path 不是本地路径）
-        if (subtitle != null && subtitle.exists()) {
-            runCatching {
-                mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(subtitle), true)
-            }.onFailure { Log.w(TAG, "加载字幕失败「${subtitle.name}」：${it.message}") }
-        }
     }
 
     private fun playerMedia(mp: MediaPlayer, media: Media) {
         runCatching { mp.media = media }
             .onFailure { Log.e(TAG, "设置 media 失败：${it.message}", it) }
-    }
-
-    /** 字幕开关。返回切换后是否处于「开」 */
-    fun toggleSubtitle(): Boolean {
-        val mp = player ?: return false
-        val tracks = runCatching { mp.spuTracks }.getOrNull().orEmpty()
-        val usable = tracks.filter { it.id >= 0 }
-        if (usable.isEmpty()) return false
-
-        val off = mp.spuTrack < 0
-        mp.spuTrack = if (off) usable.first().id.toInt() else -1
-        return off
     }
 
     fun seekTo(positionMs: Long) {

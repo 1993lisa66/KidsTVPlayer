@@ -203,7 +203,6 @@ Alist 内路径   /夸克/儿童/动画/汪汪队/第1季/001.mp4
 
 - **没有时长/编码**：探测要开 `MediaExtractor` 读本地文件头，远端做不到。列表先显示 `--:--`，播过一次后由播放器回写
 - **不能逐集截帧**：封面只有「目录图片」和「TMDB」两档，没配 TMDB Key 就没封面
-- **外挂字幕不认**：`SubtitleFinder` 找的是本地同目录文件，网盘条目只能靠内嵌字幕轨（Exo / VLC 都会自己认）
 
 
 
@@ -362,7 +361,7 @@ app/src/main/java/com/kidstv/player/
 │   ├── EpisodeAdapter.kt        列表样式
 │   ├── EpisodeCardAdapter.kt    卡片样式（16:9 缩略图）
 │   ├── CollectionAdapter.kt     海报墙卡片（16:9 缩略图）
-│   ├── PlayerActivity.kt        双内核（Exo 主 + libVLC 兜底）+ 字幕 + 快进倍速 + 进度 + 连播
+│   ├── PlayerActivity.kt        双内核（Exo 主 + libVLC 兜底）+ 快进倍速 + 进度 + 连播（字幕已移除）
 │   ├── RestOverlayActivity.kt   休息插画轮播，长按 OK 才出题（每日锁定已取消）
 │   ├── MathChallengeDialog.kt   家长验证面板：算术题 + 3×4 屏幕数字键盘
 │   ├── ParentSettingsActivity.kt家长设置（PIN 门禁 + 左右键档位）
@@ -377,7 +376,6 @@ app/src/main/java/com/kidstv/player/
 └── util/
     ├── NaturalOrder.kt          文件名自然序（第2集排在 第10集 前面）
     ├── SeriesNaming.kt          剧名 / 季号解析
-    ├── SubtitleFinder.kt        找同名字幕（srt/ass/vtt + zh/chs 变体）
     └── Formats.kt               时间格式化等小工具
 
 app/src/main/assets/web/index.html    局域网控制台（单文件，深色移动端布局）
@@ -417,8 +415,9 @@ python -m edge_tts --voice zh-CN-XiaoxiaoNeural --rate=-5% \
 - **目录必须是「分类 / 合集 / 视频」两层**：合集散落在媒体目录根下时没有分类依据，只能靠关键词猜，准确率明显下降；封面也只会逐集截帧。
 - **遥控器 Home 键无法拦截**，只能靠 Watchdog 秒级重拉遮罩。- 应用层无法关闭电视背光，"休息"是休息插画 + 窗口亮度 0.45（原来压到 0 是为了熄屏，现在要显示图片，压到 0 就什么都看不见了），屏幕背光仍亮。
 - HEVC 1080p 视固件而定，4K / AV1 / 10bit / RMVB 仅识别不保证播放（列表会提示）。
+- **字幕整体关闭**（1.12.1 起）：外挂不加载、内嵌轨禁用。原因是实机上 ExoPlayer 的 SRT 渲染字号与描边在 55 寸电视上观感太差，而 ASS 又不支持样式；与其显示得难看，不如不显示。
 - 单机型的挂载路径若不在 `/storage/XXXX-XXXX`，请在设置页手动填写实际路径。
-- **网盘条目没有时长、不能截帧、不认外挂字幕**（原因见第四节「网盘条目比本地差的地方」）。网盘片源能否流畅播放取决于 Alist 那台机器的带宽，与 App 无关。
+- **网盘条目没有时长、不能截帧**（原因见第四节「网盘条目比本地差的地方」）。网盘片源能否流畅播放取决于 Alist 那台机器的带宽，与 App 无关。
 - **网盘同步期间不要重复触发**：`AlistScanner` 有互斥锁，第二次调用会等第一次跑完，但电视上没有任何「正在同步」以外的提示。
 - **U 盘上部分文件系统层读不到**：exFAT 走 sdcardfs 时，名字过长或含特殊字符（`！`、`｜`、emoji 组合符等）的条目 `readdir` 能列出、但 `stat` 直接返回 `ENOENT`，`File.exists()` / `open()` / 解码 / 播放全部失败。扫描阶段已做可读性校验并**跳过**这些条目（首页状态栏显示"跳过 N 个无法读取的文件"），所以合集集数可能少于电脑上看到的数量。**解决办法：在电脑上把这些文件/目录改成短名字（如 `S01E08.mp4`）再插回电视。**
 - **封面刮削是后台任务**：无 TMDB Key 时走视频截帧，每条约 3–4 秒（这台机器 1080p 软解 + U 盘随机读的实际速度），300 个条目约 20 分钟。期间卡片显示深色占位，进度显示在首页状态栏。刮削跑在独立最低优先级线程，不影响遥控器操作；**已生成的封面有缓存，重启、重扫都不会重做**。
@@ -812,7 +811,7 @@ media id 是「路径 + 大小 + 修改时间」的哈希，目录一挪 id 全�
 
 实现：
 
-- `player/VlcEngine.kt`：LibVLC + `VLCVideoLayout`，`attachViews(layout, null, true, false)`（第三个参数为 true 才会挂字幕 surface）；`--no-drop-late-frames --no-skip-frames` 保证软解时不跳时间轴；`--audio-time-stretch` 让倍速不变调
+- `player/VlcEngine.kt`：LibVLC + `VLCVideoLayout`，`attachViews(layout, null, false, false)`（第三个参数是"要不要额外挂字幕 surface"，1.12.1 移除字幕后改为 false）；`--no-drop-late-frames --no-skip-frames` 保证软解时不跳时间轴；`--audio-time-stretch` 让倍速不变调
 - 起播位置在 `Playing` 事件里 seek：VLC 在首帧之前 `setTime` 常被丢弃
 - `PlayerActivity`：`onPlayerError` 里若文件存在且本集还没兜过底 → `startVlc(lastUri, 当前进度)`，OSD 提示「已切换到兼容播放」；**换集时重置 `fellBack`**（上一集播不了不代表这一集也不行）；文件不存在（`ERROR_CODE_IO_FILE_NOT_FOUND`）不浪费一次尝试
 - 两套内核统一成 `positionNow() / durationNow() / isPlayingNow() / isEndedNow()`，进度保存、连播、休息联动、倍速、快进全部只认这四个方法
@@ -820,12 +819,14 @@ media id 是「路径 + 大小 + 修改时间」的哈希，目录一挪 id 全�
 
 体积：APK 4.1MB → **24MB**（libvlc.so 未压缩 39.9MB / 压缩后 19.4MB），安装后额外占约 40MB。1.5GB 内存的机器上软解 1080p 可用，**4K 走 VLC 会卡**（这也是不让它当主力的原因）。
 
-#### 2. 字幕
+#### 2. 字幕（1.12.1 已整体移除，这里留档）
+
+> 实机验证时字幕渲染效果太差：ExoPlayer 的 SRT 默认样式在 55 寸电视上字号偏小、描边发虚，ASS 的排版样式 Exo 完全不解析（退化成纯文本）。宁可不显示，也不让孩子看这种半成品，所以 1.12.1 把整套字幕实现删干净了：`SubtitleFinder` 删文件、外挂不再挂载、内嵌 TEXT 轨一律 `setTrackTypeDisabled(true)`、VLC 侧 `attachViews` 第三参改 false 并加 `:no-spu`。下面是当时的实现，供以后重做参考。
 
 - `util/SubtitleFinder.kt`：按文件名找同目录字幕，认 `srt / ass / ssa / vtt / smi / sub`，也翻 `Subs/`、`字幕/` 子目录；排序 = 同名优先 → 含 zh/chs/中字/简中 → ASS/SSA 优先于 SRT
 - Exo：`MediaItem.SubtitleConfiguration` 显式挂外挂字幕（`setSelectionFlags(SELECTION_FLAG_DEFAULT)` 默认选中），同时 `setPreferredTextLanguage("zh") + setSelectUndeterminedTextLanguage(true)` 让内嵌中字自动选中
 - VLC：`addSlave(IMedia.Slave.Type.Subtitle, uri, true)`（`media.addOption(":sub-file=")` 对远端 uri 无效，所以统一用 addSlave）
-- 遥控器：**长按 MENU 切字幕开关**（短按 MENU 仍是按键说明）；没有字幕轨时提示「这个视频没有字幕」
+- 遥控器：长按 MENU 切字幕开关（短按 MENU 是按键说明）
 
 #### 3. 计时：取消每日总限时 + 冷启动重置
 
@@ -902,3 +903,47 @@ Ghosten 是 Flutter 项目，网盘 API 在独立的 Dart 包 `Ghosten-Player-fl
 - [ ] 一集播完是否自动连播下一集（`File(...).exists()` 已换成 `available()`）
 - [ ] 拔掉 U 盘（只留网盘）后重新扫描，网盘合集是否还在
 - [ ] 冷启动自动同步是否真的被 30 分钟节流挡住（看 logcat `冷启动触发的网盘同步`）
+
+---
+
+### 第十六轮迭代（移除字幕 / 真机首轮验收）
+
+**背景**：15 轮攒的改动第一次上真机。验收过程中字幕先是被确认"能加载"（`xxx.zh-Hans.srt` 能被 `SubtitleFinder` 正确选中，中文优先于 `.en`），但实际观感太差 —— ExoPlayer 渲染 SRT 时字号偏小、描边发虚，ASS 的排版样式又完全不解析。用户直接要求：**字幕功能整体移除**。
+
+#### 1. 移除清单
+
+| 位置 | 改动 |
+|---|---|
+| `util/SubtitleFinder.kt` | 整文件删除 |
+| `PlayerActivity` | 删 `subtitleFile` / `subtitleOn` 字段、删 `SubtitleFinder.find` 调用、删 `setSubtitleConfigurations`、删 `toggleSubtitle()` |
+| `PlayerActivity` 起播 | `trackSelectionParameters` 改为**恒禁 TEXT 轨**：`.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)` |
+| `VlcEngine.play` | 签名去掉 `subtitle` 参数；删 `addSlave`、`toggleSubtitle()`、`hasSubtitleTracks` |
+| `VlcEngine` 起播 | `attachViews(view, null, false, false)`（不再挂字幕 surface）+ `media.addOption(":no-spu")`（连内嵌轨一起禁） |
+| 遥控器 | MENU 长短按都只显示按键说明，`player_osd_help` 去掉"长按 MENU 字幕" |
+| `strings.xml` | 删 `player_subtitle_on / off / none` |
+
+保留 `C.TRACK_TYPE_TEXT` 的 import 是刻意的：禁用字幕就是靠它。
+
+#### 2. 本轮真机验收结果（小米电视 MiTV-ASTP0 / Android 9 / armv7）
+
+| 项 | 结果 | 依据 |
+|---|---|---|
+| 冷启动重计时 | ✅ | `/api/state` 里 `sessionMin=0`，`dailyMin` 仍保留今日统计 |
+| 播放历史多条目 | ✅ | 历史页正常列出 9 集，带 `S01E13` 集号、`12:12 / 23:11` 进度、「今天 11:57」相对时间 |
+| 进度记忆 / 续播 | ✅ | 点历史第一条，日志 `起播 ... 013_第013集.mp4 from=732877ms`，正好接上次的 12:12 |
+| 进度回写 | ✅ | 退出后卡片从 `12:12` 变成 `12:56` |
+| 4K HEVC 直解 | ✅ | 该片实测 `3840x2160 codec=hvc1.1.6.L150.90`，ExoPlayer `READY isPlaying=true`，**没有触发 VLC 兜底** |
+| 单轮闸门 | ✅ | 网页端把 `sessionMinutes` 改 1，一分钟内 `RestOverlayActivity` 正常拉起，休息插画显示正常 |
+| 自动连播 | ✅ | 只点了第 6 集，历史里连续出现 6→7→8→9 四条记录 |
+| 字幕移除 | ✅ | 同一集（原本有 `.zh-Hans.srt`）起播日志里已经没有 `发现字幕`，播放正常 |
+
+**踩坑：截屏全是黑的。** 这台电视的播放页走硬件叠加层，`adb exec-out screencap` 抓不到视频层也抓不到 UI，只能靠 `logcat` 判断起播/尺寸/编解码器。字幕这类"画面上有没有"的问题在 ADB 下无法验证，只能肉眼 —— 也正因为看不见，才更要一次做到位。
+
+#### 3. 仍待在电视上肉眼确认
+
+- [ ] 长按 OK 答题，答对后是否从原位继续播（本轮只验证到遮罩弹出）
+- [ ] 造一个 ExoPlayer 不支持的片源（WMV / RMVB），确认 `onPlayerError` 真的会切 VLC 并出画面
+- [ ] Alist 配好并「同步网盘」后，海报墙分类 / 续播 / 连播是否与本地一致
+- [ ] 播放页画面里确认无字幕残影
+
+**versionCode 25 / versionName 1.12.1，APK 仍为 24MB。**

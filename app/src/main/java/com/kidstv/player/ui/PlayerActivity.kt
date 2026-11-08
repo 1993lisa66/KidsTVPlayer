@@ -29,7 +29,6 @@ import com.kidstv.player.databinding.ActivityPlayerBinding
 import com.kidstv.player.player.VlcEngine
 import com.kidstv.player.util.Formats
 import com.kidstv.player.util.NaturalOrder
-import com.kidstv.player.util.SubtitleFinder
 import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import com.kidstv.player.watch.WatchTimerService
@@ -61,12 +60,6 @@ class PlayerActivity : AppCompatActivity() {
 
     /** 当前正在播的地址：兜底重播要用同一个 uri */
     private var lastUri: Uri? = null
-
-    /** 同名字幕（本地才有）；Exo 与 VLC 各用各的方式挂载 */
-    private var subtitleFile: File? = null
-
-    /** 字幕开关，长按 MENU 切换 */
-    private var subtitleOn = true
 
     /** VLC 侧是否已经播到结尾（它的 time 在 ENDED 后不可靠） */
     private var vlcEnded = false
@@ -225,11 +218,8 @@ class PlayerActivity : AppCompatActivity() {
         remoteRetried = false
         releasePlayer()
         binding.error.isVisible = false
-        subtitleOn = true
 
         if (remotePathOf() != null) {
-            // 远端没有本地目录可探测，字幕只能靠内嵌轨（两个内核都会自己认）
-            subtitleFile = null
             lifecycleScope.launch { playRemote(positionMs) }
             return
         }
@@ -240,10 +230,6 @@ class PlayerActivity : AppCompatActivity() {
             showError("文件不存在，请检查 U 盘是否插好")
             return
         }
-        // 同名字幕先探测好：ExoPlayer 要显式挂 SubtitleConfiguration，VLC 要 addSlave，
-        // 两者都不会自己去找「001_第001集.srt」这种旁边的文件。
-        subtitleFile = SubtitleFinder.find(file)
-        subtitleFile?.let { Log.i(TAG, "发现字幕「${it.name}」") }
 
         val uri = Uri.fromFile(file)
         // 本集已经确认过 Exo 播不了，直接走 VLC，别再让它失败一次耽误十几秒
@@ -399,27 +385,11 @@ class PlayerActivity : AppCompatActivity() {
 
         Log.i(TAG, "起播 uri=$uri from=${positionMs}ms")
 
-        // 外挂字幕显式挂上去；内嵌字幕靠下面的 preferredTextLanguage 自动选中
-        val builder = MediaItem.Builder().setUri(uri)
-        val subtitle = subtitleFile
-        if (subtitle != null && subtitle.exists()) {
-            builder.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subtitle))
-                        .setMimeType(SubtitleFinder.mimeOf(subtitle))
-                        .setLanguage("zh")
-                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                        .build()
-                )
-            )
-        }
-
-        exo.setMediaItem(builder.build(), positionMs.coerceAtLeast(0L))
-        // 默认选中中文文本轨（内嵌字幕大多标 chi/zh）；关字幕时整类禁用
+        exo.setMediaItem(MediaItem.fromUri(uri), positionMs.coerceAtLeast(0L))
+        // 字幕整体关闭：既不再挂外挂字幕，也把内嵌 TEXT 轨道整类禁用。
+        // 之前的字幕字号/描边/位置在电视上实在难看，不如没有。
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguage("zh")
-            .setSelectUndeterminedTextLanguage(true)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitleOn)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         exo.prepare()
         exo.setPlaybackSpeed(speed)
@@ -450,7 +420,7 @@ class PlayerActivity : AppCompatActivity() {
         vlc = engine
         vlcPaused = false
         Log.i(TAG, "libVLC 起播 uri=$uri from=${positionMs}ms")
-        engine.play(uri, positionMs, subtitleFile, speed)
+        engine.play(uri, positionMs, speed)
         updateSpeedBadge()
 
         notice?.let { showOsd(it, Formats.clock(positionMs), 2_800) }
@@ -730,12 +700,7 @@ class PlayerActivity : AppCompatActivity() {
 
             KeyEvent.KEYCODE_MENU -> {
                 if (down && event.repeatCount == 0) {
-                    // 短按看按键说明，长按切字幕开关
-                    if (event.isLongPress) {
-                        toggleSubtitle()
-                    } else {
-                        showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
-                    }
+                    showOsd(getString(R.string.player_osd_help), currentTimeLabel(), 4000)
                 }
                 return true
             }
@@ -767,48 +732,6 @@ class PlayerActivity : AppCompatActivity() {
             else getString(R.string.player_osd_pause),
             currentTimeLabel(),
             1500
-        )
-    }
-
-    /**
-     * 字幕开关。
-     *
-     * Exo：禁用/启用整类 TEXT 轨道（外挂与内嵌一起生效）。
-     * VLC：spuTrack 置 -1 为关，恢复时选第一条可用轨。
-     * 片源本来就没有字幕轨时给一句提示，别让孩子以为坏了。
-     */
-    private fun toggleSubtitle() {
-        val engine = vlc
-        if (engine != null) {
-            if (!engine.hasSubtitleTracks) {
-                showOsd(getString(R.string.player_subtitle_none), currentTimeLabel(), 1800)
-                return
-            }
-            val on = engine.toggleSubtitle()
-            subtitleOn = on
-            showOsd(
-                if (on) getString(R.string.player_subtitle_on) else getString(R.string.player_subtitle_off),
-                currentTimeLabel(),
-                1800
-            )
-            return
-        }
-
-        val exo = player ?: return
-        val hasText = exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
-        if (!hasText && subtitleFile == null) {
-            showOsd(getString(R.string.player_subtitle_none), currentTimeLabel(), 1800)
-            return
-        }
-        subtitleOn = !subtitleOn
-        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitleOn)
-            .build()
-        showOsd(
-            if (subtitleOn) getString(R.string.player_subtitle_on)
-            else getString(R.string.player_subtitle_off),
-            currentTimeLabel(),
-            1800
         )
     }
 
