@@ -939,11 +939,36 @@ Ghosten 是 Flutter 项目，网盘 API 在独立的 Dart 包 `Ghosten-Player-fl
 
 **踩坑：截屏全是黑的。** 这台电视的播放页走硬件叠加层，`adb exec-out screencap` 抓不到视频层也抓不到 UI，只能靠 `logcat` 判断起播/尺寸/编解码器。字幕这类"画面上有没有"的问题在 ADB 下无法验证，只能肉眼 —— 也正因为看不见，才更要一次做到位。
 
-#### 3. 仍待在电视上肉眼确认
+#### 3. 顺手修掉的问题
+
+- **`alistSync` 动作是过期死代码**：上一轮把 Alist 改成「浏览点播」时，这个网页端动作被改成返回「已改为浏览播放」；本轮又改回「同步进媒体库」，但这里没跟着改回去。现在恢复成真正触发 `alistScanner.scanAsync()`
+- **`/api/state` 的 `alist` 节点补 `sync`**：手机网页端能看到同步状态（`idle / scanning / done / failed` + 目录数 / 视频数 / 新增 / 错误文案），不用跑到电视跟前看家长设置页
+- **踩坑记录**：`UsbScanner` 会把以 `_` 开头的目录当垃圾目录跳过（第 262 行），造测试片时用了 `_compat`，扫了两遍都是"新增 0 个"
+
+#### 4. 兜底链路验证（造片实测）
+
+用 ffmpeg 造了个 ExoPlayer 一定解不了的片子（ASF 容器 + WMV2）：
+
+```bash
+ffmpeg -f lavfi -i testsrc=size=1280x720:rate=25:duration=15 \
+       -f lavfi -i sine=frequency=440:duration=15 \
+       -c:v wmv2 -b:v 2000k -c:a wmav2 test.wmv
+```
+
+结果链路完全按设计走：
+
+```
+E/KidsTV: None of the available extractors (…) could read the stream
+W/KidsTV: 硬解失败（ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED），切换 libVLC 兜底 from=0ms
+I/KidsTV: libVLC 起播 uri=file:///…/01_compat.wmv from=0ms
+```
+
+15 秒播完后自动回到合集页，该集状态变成「已看完」—— 说明 VLC 的 `EndReached` 正常触发，解码链路是通的。日志里 `libvlc window: request N not implemented` 是 VLCVideoLayout 的正常噪音，`GetStaticFieldID(AudioFormat.ENCODING_PCM_32BIT) failed` 是 libvlc 3.6.0 在 Android 9（API 28）上找 API 31 才有的常量导致的，会自动退化，不影响出声出画。
+
+#### 5. 仍待在电视上确认
 
 - [ ] 长按 OK 答题，答对后是否从原位继续播（本轮只验证到遮罩弹出）
-- [ ] 造一个 ExoPlayer 不支持的片源（WMV / RMVB），确认 `onPlayerError` 真的会切 VLC 并出画面
-- [ ] Alist 配好并「同步网盘」后，海报墙分类 / 续播 / 连播是否与本地一致
+- [ ] Alist 配好并「同步网盘」后，海报墙分类 / 续播 / 连播是否与本地一致（当前 `baseUrl` 为空，只验证到"未配置→提示还没有配置 Alist"）
 - [ ] 播放页画面里确认无字幕残影
 
 **versionCode 25 / versionName 1.12.1，APK 仍为 24MB。**

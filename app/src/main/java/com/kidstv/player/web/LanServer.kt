@@ -8,6 +8,7 @@ import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.WatchConfig
 import com.kidstv.player.data.alist.AlistClient
+import com.kidstv.player.data.alist.RemoteScanState
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
 import com.kidstv.player.scrape.CategoryClassifier
@@ -283,10 +284,28 @@ class LanServer(
      * Alist 节点。密码只回 hasPassword，不回显明文 ——
      * 网页端任何设备都能连，明文等于把网盘密码挂在墙上。
      *
-     * Alist 只做「电视端浏览点播」，不同步进媒体库，所以这里不再有同步进度字段。
+     * sync 是网盘同步的实时状态：手机上看一眼就知道同步跑到哪了，
+     * 不用跑到电视跟前看家长设置页。
      */
     private suspend fun buildAlistState(): JSONObject {
         val alist = settings.alist()
+        val sync = ServiceLocator.alistScanner.state.value
+        val syncJson = JSONObject()
+            .put(
+                "state",
+                when (sync) {
+                    is RemoteScanState.Idle -> "idle"
+                    is RemoteScanState.Scanning -> "scanning"
+                    is RemoteScanState.Done -> "done"
+                    is RemoteScanState.Failed -> "failed"
+                }
+            )
+            .put("dirs", (sync as? RemoteScanState.Scanning)?.dirs ?: 0)
+            .put("files", (sync as? RemoteScanState.Scanning)?.files ?: 0)
+            .put("found", (sync as? RemoteScanState.Done)?.found ?: 0)
+            .put("added", (sync as? RemoteScanState.Done)?.added ?: 0)
+            .put("error", (sync as? RemoteScanState.Failed)?.message.orEmpty())
+
         return JSONObject()
             .put("baseUrl", alist.baseUrl)
             .put("username", alist.username)
@@ -294,6 +313,7 @@ class LanServer(
             .put("rootPath", alist.rootPath)
             .put("enabled", alist.enabled)
             .put("usable", alist.usable)
+            .put("sync", syncJson)
     }
 
     private fun saveConfig(form: Map<String, String>): JSONObject = runBlocking {
@@ -432,8 +452,10 @@ class LanServer(
                 JSONObject().put("ok", true).put("message", "已开始扫描")
             }
 
-            "alistSync" -> JSONObject().put("ok", false)
-                .put("error", "已改为在电视首页「Alist 网盘」里直接浏览播放")
+            "alistSync" -> {
+                ServiceLocator.alistScanner.scanAsync()
+                JSONObject().put("ok", true).put("message", "已开始同步网盘")
+            }
 
             "scrape" -> {
                 ServiceLocator.scraper.scrapeAsync(force = false)
