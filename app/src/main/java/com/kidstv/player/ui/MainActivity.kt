@@ -24,7 +24,6 @@ import com.kidstv.player.databinding.ActivityMainBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scrape.CategoryClassifier
 import com.kidstv.player.util.GridSpacingItemDecoration
-import com.kidstv.player.watch.RestReason
 import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.launch
 
