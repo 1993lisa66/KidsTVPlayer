@@ -92,8 +92,6 @@ object WatchController {
         _state.update { it.copy(dailyTotalSec = 0L) }
     }
 
-    fun snapshot(): State = _state.value
-
     suspend fun persist(settings: SettingsStore) {
         val s = _state.value
         settings.saveCounters(
@@ -103,10 +101,5 @@ object WatchController {
                 dayKey = settings.todayKey()
             )
         )
-    }
-
-    /** 仅重置内存（进程重启后由服务从 DataStore 重新加载） */
-    fun resetForTest() {
-        _state.value = State()
     }
 }

@@ -220,12 +220,6 @@ interface MediaDao {
     @Query("SELECT * FROM media_item WHERE id = :id")
     suspend fun byId(id: Long): MediaItemEntity?
 
-    @Query("SELECT * FROM media_item")
-    suspend fun all(): List<MediaItemEntity>
-
-    @Query("SELECT * FROM media_item WHERE offline = 0")
-    suspend fun allOnline(): List<MediaItemEntity>
-
     /**
      * 待刮削队列：只补在线条目，离线（已拔盘）的不再进队列。
      *
@@ -341,12 +335,6 @@ interface MediaDao {
         markRemoteOffline()
         seenIds.chunked(900).forEach { markOnlineByIds(it) }
     }
-
-    @Query("UPDATE media_item SET offline = 0 WHERE filePath = :path")
-    suspend fun markOnline(path: String)
-
-    @Query("UPDATE media_item SET positionMs = :positionMs WHERE id = :id")
-    suspend fun updatePosition(id: Long, positionMs: Long)
 
     /**
      * 存进度的同时记下播放时间：首页「继续观看」靠 lastPlayedAt 找最近一条。

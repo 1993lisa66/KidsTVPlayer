@@ -37,8 +37,4 @@ object RemotePath {
 
     fun isRemote(filePath: String?): Boolean =
         filePath != null && filePath.startsWith(SCHEME)
-
-    /** 网盘条目的显示名：末级目录 / 文件名 */
-    fun displayName(filePath: String): String =
-        decode(filePath).trimEnd('/').substringAfterLast('/')
 }

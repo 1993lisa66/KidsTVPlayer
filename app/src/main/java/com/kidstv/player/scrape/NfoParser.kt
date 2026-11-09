@@ -90,16 +90,4 @@ object NfoParser {
         }
     }
 
-    /** 同目录本地封面候选（Kodi / TMM 常见命名） */
-    fun findLocalPoster(videoFile: File): File? {
-        val dir = videoFile.parentFile ?: return null
-        val base = videoFile.name.substringBeforeLast('.', videoFile.name)
-        val candidates = listOf(
-            "poster.jpg", "poster.png", "folder.jpg", "folder.png",
-            "$base-poster.jpg", "$base.jpg", "$base.png", "fanart.jpg"
-        )
-        return candidates.asSequence()
-            .map { File(dir, it) }
-            .firstOrNull { it.isFile && it.canRead() && it.length() > 0 }
-    }
 }

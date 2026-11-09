@@ -72,9 +72,6 @@ object SeriesNaming {
         return SeriesRef(clean(rest), season)
     }
 
-    /** 只做剧名清理，不认季号（合集的展示名用得上） */
-    fun cleanTitle(raw: String): String = clean(raw)
-
     private fun clean(source: String): String {
         var t = NOISE.replace(source, " ")
         // 季号被摘掉后会残留「 ｜ 」「 - 」这类连接符

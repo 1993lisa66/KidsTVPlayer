@@ -1,6 +1,5 @@
 package com.kidstv.player.scan
 
-import com.kidstv.player.scrape.CoverHelper
 import com.kidstv.player.util.SeriesNaming
 import java.io.File
 
@@ -208,12 +207,6 @@ object LibraryLayout {
             .firstOrNull { dir == it || dir.startsWith("$it/") }
         return categoryOf(dir, root)
     }
-
-    /**
-     * 目录里的封面候选（poster.jpg / cover.png / folder.jpg …）。
-     * 挑哪一个由 [com.kidstv.player.scrape.CoverHelper.preferredImage] 决定。
-     */
-    fun coverCandidates(dir: File?): List<File> = CoverHelper.localImages(dir)
 
     private fun looksLikeCategory(parent: File): Boolean {
         val name = parent.name.trim()

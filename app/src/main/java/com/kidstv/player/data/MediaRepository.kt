@@ -59,10 +59,6 @@ class MediaRepository(
 
     suspend fun mediaByPath(path: String): MediaItemEntity? = mediaDao.byPath(path)
 
-    suspend fun allMedia(): List<MediaItemEntity> = mediaDao.all()
-
-    suspend fun onlineMedia(): List<MediaItemEntity> = mediaDao.allOnline()
-
     suspend fun needScrape(): List<MediaItemEntity> = mediaDao.needScrape()
 
     suspend fun collectionMedia(collectionId: Long): List<MediaItemEntity> =
@@ -235,8 +231,6 @@ class MediaRepository(
 
     suspend fun updateCollectionPoster(id: Long, posterPath: String?) =
         collectionDao.updatePoster(id, posterPath)
-
-    suspend fun allCollections(): List<CollectionEntity> = collectionDao.all()
 
     /** 带条目数的合集列表，网页端分类表用 */
     suspend fun collectionsWithCount(): List<CollectionWithCount> = collectionDao.allWithCount()

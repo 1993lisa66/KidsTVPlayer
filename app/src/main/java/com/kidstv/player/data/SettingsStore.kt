@@ -129,8 +129,6 @@ class SettingsStore(private val context: Context) {
         p[LIVE_FAVORITES] ?: emptySet()
     }
 
-    suspend fun liveFavorites(): Set<String> = liveFavoritesFlow.first()
-
     /** 切换收藏，返回切换后是不是「已收藏」 */
     suspend fun toggleLiveFavorite(key: String): Boolean {
         if (key.isBlank()) return false
@@ -216,12 +214,6 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun addRoot(root: String) {
-        val current = roots().toMutableSet()
-        current.add(root.trim().trimEnd('/'))
-        setRoots(current.toList())
-    }
-
     suspend fun pin(): String = context.dataStore.data.first()[PIN] ?: DEFAULT_PIN
 
     suspend fun setPin(pin: String) {
@@ -251,10 +243,6 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun lanEnabled(): Boolean = context.dataStore.data.first()[LAN_ENABLED] ?: true
-
-    suspend fun setLanEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[LAN_ENABLED] = enabled }
-    }
 
     suspend fun tmdb(): TmdbConfig {
         val p = context.dataStore.data.first()
@@ -309,11 +297,6 @@ class SettingsStore(private val context: Context) {
     suspend fun resetSessionOnLaunch() {
         val c = counters()
         if (c.accumulatedSec != 0L) saveCounters(c.copy(accumulatedSec = 0L))
-    }
-
-    suspend fun resetSession() {
-        val c = counters()
-        saveCounters(c.copy(accumulatedSec = 0L))
     }
 
     fun todayKey(): String = LocalDate.now().format(DAY_FORMAT)
