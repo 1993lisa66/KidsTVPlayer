@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.core.view.doOnLayout
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
@@ -197,6 +198,9 @@ class LiveActivity : BaseActivity() {
         // 首帧就要算一次：列表不滚也有「能不能继续滚」这回事，
         // 光靠 scroll 回调要等用户先按一下才亮起渐隐
         binding.rail.doOnLayout { syncRailFades() }
+        // 数据到达后 rail 会重新布局一次，这一次才是测量成型的时机。
+        // 只挂 doOnLayout 时，冷启动偶尔会赶在子项插入前算完，渐隐就一直不亮。
+        binding.rail.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncRailFades() }
 
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = listAdapter
@@ -350,9 +354,19 @@ class LiveActivity : BaseActivity() {
      * 只在「还能继续滚」的那一侧亮起：这样分组少（一屏排得下）时什么也不显示，
      * 分组多时右侧会渐隐出一条暗示，末位胶囊不再被硬切半个字。
      */
-    private fun syncRailFades() {
-        binding.railFadeLeft.isVisible = binding.rail.canScrollHorizontally(-1)
-        binding.railFadeRight.isVisible = binding.rail.canScrollHorizontally(1)
+    private fun syncRailFades(retries: Int = 0) {
+        val rail = binding.rail
+        // 首帧（以及 submitList 刚交付那一帧）子项还没测量，range/extent 都是 0，
+        // canScrollHorizontally 一律 false。这时候**什么都不改**：重试耗尽后若继续往下走，
+        // 就会拿这个假的 false 把之前算对的渐隐重新关掉 —— 冷启动时渐隐不亮正是这么来的。
+        if (rail.computeHorizontalScrollRange() == 0) {
+            if (retries < FADE_RETRY_MAX) {
+                rail.postDelayed({ syncRailFades(retries + 1) }, FADE_RETRY_MS)
+            }
+            return
+        }
+        binding.railFadeLeft.isInvisible = !rail.canScrollHorizontally(-1)
+        binding.railFadeRight.isInvisible = !rail.canScrollHorizontally(1)
     }
 
     /**
@@ -936,6 +950,10 @@ class LiveActivity : BaseActivity() {
 
         /** 顶栏时钟刷新间隔：只显示到分钟，20 秒一次足够，也不会错过整分 */
         const val CLOCK_TICK_MS = 20_000L
+
+        /** 分组渐隐：测量没成型时重试的上限与间隔（5 × 120ms 足够等 diff 交付） */
+        const val FADE_RETRY_MAX = 5
+        const val FADE_RETRY_MS = 120L
 
         /** 预览起播看门狗：这个时间还没画面就换下一路源 */
         const val PREVIEW_TIMEOUT_MS = 9_000L

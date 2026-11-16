@@ -168,19 +168,23 @@
 
                 <View
                     android:id="@+id/railFadeLeft"
-                    android:layout_width="@dimen/space_5"
+                    android:layout_width="@dimen/lv_rail_fade"
                     android:layout_height="match_parent"
                     android:layout_gravity="start"
                     android:background="@drawable/bg_live_fade_left"
-                    android:visibility="gone" />
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:visibility="invisible" />
 
                 <View
                     android:id="@+id/railFadeRight"
-                    android:layout_width="@dimen/space_5"
+                    android:layout_width="@dimen/lv_rail_fade"
                     android:layout_height="match_parent"
                     android:layout_gravity="end"
                     android:background="@drawable/bg_live_fade_right"
-                    android:visibility="gone" />
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:visibility="invisible" />
             </FrameLayout>
 
             <!-- 频道列表：焦点默认落在这里，上下键即换台 -->

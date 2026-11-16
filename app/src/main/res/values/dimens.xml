@@ -370,6 +370,8 @@
     <dimen name="lv_group_pad_h">12dp</dimen>
     <dimen name="lv_group_gap">8dp</dimen>
     <dimen name="lv_group_text">17sp</dimen>
+    <!-- 胶囊行两端渐隐的宽度：20dp 真机上就是一条硬边，36dp 又会把末位胶囊的字吃掉一半 -->
+    <dimen name="lv_rail_fade">28dp</dimen>
     <!-- 频道行：序号列 30 + gap 14 = 44，台标位复用这一列，有没有台标都不跳 -->
     <dimen name="lv_row_h">92dp</dimen>
     <dimen name="lv_row_gap">12dp</dimen>
