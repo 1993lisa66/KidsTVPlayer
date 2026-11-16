@@ -14,7 +14,6 @@
     <string name="home_section_recommend">为你推荐</string>
     <string name="home_section_recommend_more">按分类更新 · 左右键浏览</string>
     <string name="home_section_favorite_more">%1$d 部收藏 · 左右键浏览</string>
-    <string name="home_category_more">%1$d 部 · 上下键翻页</string>
 
     <!-- 续播卡角标：「第 3 集」，集号缺失时退化成「继续观看」 -->
     <string name="home_episode_badge">第 %1$d 集</string>
@@ -76,10 +75,7 @@
     <string name="history_group_earlier">更早</string>
     <!-- 页脚（稿面 .footer-hint） -->
     <string name="history_footer">方向键选记录 · OK 继续播放 · 返回键回首页</string>
-    <string name="history_hint">OK 继续播放 · 长按 OK 删除这条记录</string>
-    <string name="history_count">最近 %1$d 天 · %2$d 条</string>
     <string name="history_finished">已看完</string>
-    <string name="history_replay">从头再播</string>
     <!-- 行内进度文案（稿面「看到 12:34 / 24:00」） -->
     <string name="history_seen">看到 %1$s / %2$s</string>
     <string name="history_seen_simple">看到 %1$s</string>
@@ -94,10 +90,8 @@
     <string name="history_clear_message">会清掉全部 %1$d 条记录的播放进度与历史。海报墙上的影片不会消失，也不会删除 U 盘上的文件。</string>
     <string name="history_clear_ok">全部清空</string>
     <string name="history_cleared">已清空 %1$d 条播放记录</string>
-    <string name="history_episode">第 %1$d 集</string>
     <string name="history_today">今天 %1$s</string>
     <string name="history_yesterday">昨天 %1$s</string>
-    <string name="history_days_ago">%1$d 天前</string>
     <string name="common_cancel">取消</string>
     <string name="empty_title_filter">这个分类还没有影片</string>
     <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>
@@ -114,7 +108,6 @@
     <string name="remote_retry_foot">也可按返回键回到上一级</string>
     <string name="remote_offline">网络已断开，连上后会自动重试</string>
     <string name="remote_breadcrumb_root">网盘</string>
-    <string name="remote_crumb_sep">/</string>
     <string name="remote_dir_count">%1$d 个目录 · %2$d 个视频</string>
     <string name="remote_dir_arrow">›</string>
 
@@ -136,12 +129,8 @@
     <string name="collection_overview_title">合集简介</string>
     <string name="collection_overview_fallback">这是一部适合亲子一起观看的儿童合集，按选集顺序播放即可。</string>
     <string name="episodes_menu_view">切换视图（卡片 / 列表）</string>
-    <string name="episodes_switch_to_card">切换为卡片视图</string>
-    <string name="episodes_switch_to_list">切换为列表视图</string>
-    <string name="episodes_set_cover">设置合集封面</string>
     <string name="episodes_play_resume">继续播放</string>
     <string name="episodes_play_start">从头播放</string>
-    <string name="episodes_play_resume_ep">继续播放 · 第 %1$d 集</string>
     <string name="episodes_favorite">收藏</string>
     <string name="episodes_favorited">已收藏</string>
     <string name="episodes_fav_added">已加入收藏</string>
@@ -183,17 +172,12 @@
     <string name="parent_row_difficulty">算术难度</string>
     <string name="parent_footer_hint">左右键直接调档 · OK 执行 · 返回键回首页</string>
     <string name="parent_title">家长设置</string>
-    <string name="parent_session">单次观看时长（分钟）</string>
-    <string name="parent_cooldown">熄屏后出题冷却（秒）</string>
-    <string name="parent_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
-    <string name="parent_extra">答对后续看时长（分钟，0=同单次）</string>
     <string name="parent_rescan">重新扫描</string>
     <string name="parent_reset_today">重置计时</string>
     <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_saved">已保存</string>
 
     <string name="pin_hint">用遥控器数字键输入 4 位密码，DEL 删除</string>
-    <string name="pin_hint_default">默认密码 0000，进入后请尽快修改</string>
     <!-- PS-03 稿面文案：副标题一句固定提示，底部一行说明 -->
     <string name="pin_subtitle">请输入 4 位家长密码</string>
     <string name="pin_hint_soft">默认 0000，进入后可修改</string>
@@ -215,8 +199,6 @@
     <string name="parent_remote_sync">同步网盘</string>
     <string name="parent_open_cloud">打开网盘</string>
     <string name="parent_desc_rescan">重新扫描全部媒体</string>
-    <string name="parent_desc_cloud">网盘入口：浏览 Alist 上的全部视频</string>
-    <string name="parent_desc_live">直播入口：播放 M3U 订阅的频道</string>
     <string name="parent_desc_reset">把今日已看的分钟数清零</string>
     <string name="parent_open_live">进入直播</string>
     <string name="parent_remote_syncing">开始同步网盘…</string>
@@ -225,14 +207,11 @@
     <string name="parent_remote_sync_failed">网盘同步失败：%1$s</string>
     <string name="parent_remote_sync_need_config">还没有配置网盘，先在网页端选协议、填地址和账号</string>
 
-    <string name="player_osd_play">播放</string>
-    <string name="player_osd_pause">暂停</string>
     <string name="player_osd_forward">快进 %1$d 秒</string>
     <string name="player_osd_backward">快退 %1$d 秒</string>
     <string name="player_osd_fast">加速 %1$s</string>
     <string name="player_osd_slow">慢放 %1$s</string>
     <string name="player_osd_normal_speed">恢复正常速度</string>
-    <string name="player_osd_help">OK 播放/暂停 · ← → 快进快退 · ↑ ↓ 上下集 · MENU 倍速</string>
     <string name="player_next_episode">下一集 · %1$s</string>
     <string name="player_prev_episode">上一集 · %1$s</string>
     <string name="player_no_next">没有下一集</string>
@@ -241,28 +220,15 @@
     <string name="player_error_vlc">兼容模式也解不了这个视频，可能是片源损坏，建议换一个</string>
 
     <!-- 播放器 OSD 控制条（PS-04） -->
-    <string name="player_key_play">播放</string>
-    <string name="player_key_pause">暂停</string>
     <string name="player_paused">已暂停</string>
     <string name="player_resumed">播放中</string>
-    <string name="player_key_prev">上一集</string>
-    <string name="player_key_next">下一集</string>
-    <string name="player_key_mute">音量</string>
-    <string name="player_key_muted">已静音</string>
     <string name="player_back">返回</string>
     <!-- 顶栏副标题：集号 + 单集名，如「第 3 集 · 出发吧」 -->
     <string name="player_sub_join">%1$s · %2$s</string>
     <string name="player_episode_of">第 %1$d 集</string>
     <string name="player_episode_of_season">第 %1$d 季 · 第 %2$d 集</string>
-    <string name="player_ctrl_hint">左右键快进 · 返回键收起控制条</string>
-    <string name="player_ctrl_hint_live">上下键换台 · OK 频道列表 · 返回键收起</string>
-    <string name="player_mute_on">已静音</string>
-    <string name="player_mute_off">音量已恢复</string>
     <string name="parent_web_hint">用手机或电脑连同一个 Wi-Fi，浏览器打开：</string>
     <string name="parent_web_code">访问码：%1$s</string>
-    <string name="parent_web_scope">网页端可设置 TMDB Key、精确分钟数、答错冷却、媒体目录、家长 PIN，以及给合集手动分类。</string>
-    <string name="parent_tv_hint">下面这些可以用遥控器左右键直接调：</string>
-    <string name="parent_web_only_items">需要打字才能填的项都放在网页端；电视上没有数字键和软键盘，不在这里硬塞输入框。</string>
 
     <!-- 休息遮罩（PS-08）：v1.20.x 起不再有中央面板，只留底部一行提示 + 倒计时 -->
     <string name="rest_countdown_min">还有 %1$d 分钟</string>

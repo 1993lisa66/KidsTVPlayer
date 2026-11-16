@@ -1,21 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    KidsTVPlayer · 色彩 Token
+    版本：v3（2026-11）
+    规则：
+      1. 新代码只允许引用「Token」区的语义色名，禁止再写十六进制；
+      2. 「兼容别名」区是旧色名，全部指向 Token，仅为不改动既有 100+ 处引用而保留，
+         新代码不要再用；后续逐屏替换后可删除；
+      3. 全部色值只在此文件定义，drawable / layout 不得内联 hex。
+-->
 <resources>
-    <!-- 深空蓝底 + 琥珀橙强调的儿童影院配色 -->
-    <color name="bg_root">#080B14</color>
-    <!-- 顶栏底色：近乎不透明的底，保证滚上来的海报不会盖住分类 -->
-    <color name="header_solid">#F2080B14</color>
-    <color name="bg_card">#151C2E</color>
-    <color name="bg_card_focused">#1D2740</color>
-    <color name="stroke_card">#26314D</color>
-    <color name="stroke_soft">#1B2335</color>
 
-    <color name="accent">#FF9A4D</color>
-    <color name="accent_glow">#40FF9A4D</color>
+    <!-- ============ Token（唯一真源，与 design/tokens/colors.xml 同源） ============ -->
 
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#A8B3C9</color>
-    <color name="text_dim">#6A7590</color>
-    <color name="text_on_accent">#1A0E04</color>
+    <!-- 层级 -->
+    <color name="layer_base">#0A0E1A</color>       <!-- 页面最底 -->
+    <color name="layer_surface">#141A2B</color>    <!-- 卡片 / 行 / 面板 -->
+    <color name="layer_raised">#1E2739</color>     <!-- 浮层 / 对话框 / 聚焦态底 -->
+    <color name="layer_overlay">#F20A0E1A</color>  <!-- 顶栏不透明底（防内容穿透） -->
+    <color name="layer_bar">#F0141A2B</color>      <!-- 播放器控制条（94% 层色，画面微透） -->
 
-    <color name="pill_bg">#141B2C</color>
+    <!-- 主强调 -->
+    <color name="brand">#FFB03A</color>            <!-- 焦点描边、主按钮、进度条、选中态 -->
+    <color name="brand_deep">#E8890C</color>       <!-- 渐变端点、按下态 -->
+    <color name="brand_light">#FFFFFF</color>      <!-- 金底上的聚焦描边：金压金看不出来，只能上白 -->
+    <color name="brand_glow">#4DFFB03A</color>     <!-- 焦点外发光（30% 透明） -->
+
+    <!-- 语义辅助 -->
+    <color name="safe">#4FD1C5</color>             <!-- 家长 / 安全 / 同步完成 -->
+    <color name="warn">#FF6B6B</color>             <!-- 错误 / 超时 / 删除 -->
+
+    <!-- 文字 -->
+    <color name="text_1">#FFFFFF</color>           <!-- 标题 / 主文字 -->
+    <color name="text_2">#B9C2D6</color>           <!-- 正文 / 说明 -->
+    <color name="text_3">#7A8499</color>           <!-- 弱提示 / 分区标签 / 缓冲进度 -->
+    <color name="text_on_brand">#1A1200</color>    <!-- 暖金底上的深字 -->
+
+    <!-- 补充 -->
+    <color name="stroke_row">#2A3550</color>       <!-- 设置行 / 输入行 1dp 描边 -->
+    <color name="progress_track">#3A4560</color>   <!-- 进度条未看部分 -->
+
+    <!-- 熄屏等待屏左重右轻遮罩：同一 layer_base，三档透明度（78% / 26% / 6%） -->
+    <color name="veil_start">#C70A0E1A</color>
+    <color name="veil_center">#420A0E1A</color>
+    <color name="veil_end">#0F0A0E1A</color>
+
+    <!-- ============ 兼容别名（旧色名 → Token，勿在新代码使用） ============ -->
+
+    <color name="bg_root">@color/layer_base</color>
+    <color name="bg_card">@color/layer_surface</color>
+    <color name="bg_card_focused">@color/layer_raised</color>
+    <color name="stroke_card">@color/stroke_row</color>
+    <color name="stroke_soft">@color/stroke_row</color>
+    <color name="pill_bg">@color/layer_surface</color>
+
+    <color name="accent">@color/brand</color>
+    <color name="accent_glow">@color/brand_glow</color>
+    <color name="text_on_accent">@color/text_on_brand</color>
+
+    <color name="text_primary">@color/text_1</color>
+    <color name="text_secondary">@color/text_2</color>
+    <color name="text_dim">@color/text_3</color>
+
+    <!-- 注意：icon_tint / button_text / keypad_text / live_*_text 不是颜色值，
+         它们是 res/color/ 下的 ColorStateList（随焦点变色），不要在此重复定义，
+         否则 AAPT 会报 duplicate resources。 -->
+
 </resources>
