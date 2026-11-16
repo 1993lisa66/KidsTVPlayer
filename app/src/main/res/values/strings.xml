@@ -5,8 +5,24 @@
     <string name="status_scanning">正在扫描 U 盘…</string>
     <string name="status_no_usb">未检测到 U 盘，请插入 U 盘后返回</string>
 
-    <string name="hint_main">方向键选择 · OK 进入合集</string>
+    <string name="hint_main">方向键选择 · OK 播放 · 返回键退出提示</string>
+
+    <!-- 首页两个分区（PS-01）。右侧说明是稿面原文，数字部分由代码填 -->
+    <string name="home_section_continue">继续观看</string>
+    <string name="home_section_continue_more">%1$d 部 · 按上次观看时间排序</string>
+    <string name="home_section_continue_empty">还没看过什么，先从下面挑一部</string>
+    <string name="home_section_recommend">为你推荐</string>
+    <string name="home_section_recommend_more">按分类更新 · 左右键浏览</string>
+    <string name="home_section_favorite_more">%1$d 部收藏 · 左右键浏览</string>
+    <string name="home_category_more">%1$d 部 · 上下键翻页</string>
+
+    <!-- 续播卡角标：「第 3 集」，集号缺失时退化成「继续观看」 -->
+    <string name="home_episode_badge">第 %1$d 集</string>
+    <string name="home_episode_badge_season">第 %1$d 季 · 第 %2$d 集</string>
     <string name="hint_episodes">OK 播放 · 长按 OK 设置封面 · 返回键回海报墙</string>
+    <!-- 详情页 footer：集数信息 + 键位，稿面就是这一行 -->
+    <string name="hint_episodes_footer">上下键选集 · OK 播放</string>
+    <string name="hint_episodes_footer_seasons">上下键选集 · 左右键切季 · OK 播放</string>
 
     <string name="main_parent">家长</string>
     <string name="main_history">历史</string>
@@ -24,7 +40,7 @@
     <string name="live_preview_failed">这个台暂时放不出来</string>
     <string name="live_preview_empty">这个分组还没有频道</string>
     <string name="live_favorite_empty">还没有收藏的频道。\n\n在任意频道上长按 OK 就能加进来。</string>
-    <string name="live_not_configured">还没有配置直播源。\n\n请在手机或电脑浏览器打开 %1$s 的「直播」卡片，填 M3U 订阅地址，或直接把 m3u 文件导入进来，然后勾选启用。</string>
+    <string name="live_not_configured">还没有配置直播源。\n\n请用手机或电脑浏览器打开家长网页：\n%1$s\n在「直播」卡片填 M3U 订阅地址，或把 m3u 文件导入进来，然后勾选启用。</string>
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
     <string name="remote_pin_title">网盘 · 家长 PIN</string>
@@ -49,17 +65,31 @@
     <string name="resume_time">%1$s / %2$s</string>
     <string name="resume_time_simple">已看 %1$s</string>
 
-    <string name="history_title">播放历史</string>
+    <string name="history_title">观看历史</string>
+    <!-- 时间分组（稿面 .hi-gt）：今天 / 昨天 / 更早 -->
+    <string name="history_group_today">今天</string>
+    <string name="history_group_yesterday">昨天</string>
+    <string name="history_group_earlier">更早</string>
+    <!-- 页脚（稿面 .footer-hint） -->
+    <string name="history_footer">方向键选记录 · OK 继续播放 · 返回键回首页</string>
     <string name="history_hint">OK 继续播放 · 长按 OK 删除这条记录</string>
     <string name="history_count">最近 %1$d 天 · %2$d 条</string>
     <string name="history_finished">已看完</string>
     <string name="history_replay">从头再播</string>
+    <!-- 行内进度文案（稿面「看到 12:34 / 24:00」） -->
+    <string name="history_seen">看到 %1$s / %2$s</string>
+    <string name="history_seen_simple">看到 %1$s</string>
     <string name="history_empty">还没有播放记录</string>
     <string name="history_empty_note">随便播一集，这里就会留下痕迹</string>
     <string name="history_delete_title">删除这条记录？</string>
     <string name="history_delete_message">只会清掉「%1$s」的播放进度与历史，不会删除 U 盘上的文件。</string>
     <string name="history_delete_ok">删除记录</string>
     <string name="history_deleted">已删除这条播放记录</string>
+    <string name="history_clear_all">清空记录</string>
+    <string name="history_clear_title">清空全部播放记录？</string>
+    <string name="history_clear_message">会清掉全部 %1$d 条记录的播放进度与历史。海报墙上的影片不会消失，也不会删除 U 盘上的文件。</string>
+    <string name="history_clear_ok">全部清空</string>
+    <string name="history_cleared">已清空 %1$d 条播放记录</string>
     <string name="history_episode">第 %1$d 集</string>
     <string name="history_today">今天 %1$s</string>
     <string name="history_yesterday">昨天 %1$s</string>
@@ -75,17 +105,44 @@
     <string name="remote_empty">这个目录里没有视频</string>
     <string name="remote_not_configured">还没有配置网盘。请在手机浏览器打开 %1$s 填写协议、地址和账号</string>
     <string name="remote_failed">读取失败：%1$s\n\n按 OK 重试</string>
+    <string name="remote_error_title">目录加载失败</string>
+    <string name="remote_retry">按 OK 重试</string>
+    <string name="remote_retry_foot">也可按返回键回到上一级</string>
+    <string name="remote_offline">网络已断开，连上后会自动重试</string>
+    <string name="remote_breadcrumb_root">网盘</string>
+    <string name="remote_crumb_sep">/</string>
     <string name="remote_dir_count">%1$d 个目录 · %2$d 个视频</string>
     <string name="remote_dir_arrow">›</string>
 
     <string name="unknown_collection">未分类</string>
 
     <!-- 合集内视图与封面 -->
+    <!-- 合集详情页（PS-09）：返回键语义 + 选集分区标题 -->
+    <!-- 合集详情页标签与进度（PS-09） -->
+    <string name="nav_home">首页</string>
+    <string name="collection_tag_all_ages">全年龄</string>
+    <string name="collection_tag_episodes">共 %1$d 集</string>
+    <string name="collection_tag_minutes">每集 %1$d 分钟</string>
+    <string name="collection_tag_done">已完结</string>
+    <string name="collection_progress_episode">上次看到 第 %1$d 集 · 还剩 %2$d 分钟</string>
+    <string name="collection_progress_remain">上次看到 · 还剩 %1$d 分钟</string>
+    <string name="episode_badge_finished">已看完</string>
+    <string name="action_back">返回</string>
+    <string name="episodes_section">选集</string>
+    <string name="collection_overview_title">合集简介</string>
+    <string name="collection_overview_fallback">这是一部适合亲子一起观看的儿童合集，按选集顺序播放即可。</string>
+    <string name="episodes_menu_view">切换视图（卡片 / 列表）</string>
     <string name="episodes_switch_to_card">切换为卡片视图</string>
     <string name="episodes_switch_to_list">切换为列表视图</string>
     <string name="episodes_set_cover">设置合集封面</string>
-    <string name="episodes_rescrape">重新刮削本合集</string>
-    <string name="episodes_rescrape_started">已开始重新刮削本合集，封面会陆续出现</string>
+    <string name="episodes_play_resume">继续播放</string>
+    <string name="episodes_play_start">从头播放</string>
+    <string name="episodes_play_resume_ep">继续播放 · 第 %1$d 集</string>
+    <string name="episodes_favorite">收藏</string>
+    <string name="episodes_favorited">已收藏</string>
+    <string name="episodes_fav_added">已加入收藏</string>
+    <string name="episodes_fav_removed">已取消收藏</string>
+    <string name="episodes_no_episode">这个合集里还没有可播放的文件</string>
 
     <string name="cover_dialog_title_collection">设置合集封面</string>
     <string name="cover_dialog_title_episode">设置本集封面</string>
@@ -98,34 +155,47 @@
     <string name="cover_failed">封面保存失败，请重试</string>
     <string name="episode_menu_cover">设置本集封面</string>
     <string name="episode_menu_set_collection">用本集封面作为合集封面</string>
-    <string name="episode_menu_rescrape">重新刮削本合集</string>
 
     <string name="math_title">家长验证</string>
     <string name="math_keypad_hint">方向键选数字，按「确定」提交</string>
     <string name="math_input_empty">先输入答案再按确定</string>
     <string name="math_wrong_attempts">答错了，还能再试 %1$d 次</string>
 
+    <!-- 家长设置页（PS-02）分组与统计 -->
+    <string name="parent_verified">家长已验证</string>
+    <string name="parent_stat_k">本轮已看时长</string>
+    <string name="parent_stat_limit">/ %1$d 分钟</string>
+    <string name="parent_group_rules">观看规则</string>
+    <string name="parent_group_more">更多设置</string>
+    <string name="parent_group_content">内容维护</string>
+    <string name="parent_group_guard">家长管控</string>
+    <string name="parent_group_external">外部内容</string>
+    <string name="parent_label_sync">同步 Alist / WebDAV 目录</string>
+    <string name="parent_label_cloud">浏览网盘上的全部视频</string>
+    <string name="parent_label_live">播放 M3U 订阅频道</string>
+    <string name="parent_row_session">观看时长</string>
+    <string name="parent_row_extra">额外时间</string>
+    <string name="parent_row_cooldown">冷却间隔</string>
+    <string name="parent_row_difficulty">算术难度</string>
+    <string name="parent_footer_hint">左右键直接调档 · OK 执行 · 返回键回首页</string>
     <string name="parent_title">家长设置</string>
     <string name="parent_session">单次观看时长（分钟）</string>
     <string name="parent_cooldown">熄屏后出题冷却（秒）</string>
     <string name="parent_difficulty">算术难度（1 简单 / 2 中等 / 3 困难）</string>
     <string name="parent_extra">答对后续看时长（分钟，0=同单次）</string>
     <string name="parent_rescan">重新扫描</string>
-    <string name="parent_scrape">生成封面</string>
-    <string name="parent_rescrape_all">重刮全部</string>
-    <string name="parent_rescrape_started">已开始重新刮削全部媒体，进度显示在首页状态栏</string>
     <string name="parent_reset_today">重置计时</string>
     <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_saved">已保存</string>
 
     <string name="pin_hint">用遥控器数字键输入 4 位密码，DEL 删除</string>
     <string name="pin_hint_default">默认密码 0000，进入后请尽快修改</string>
+    <!-- PS-03 稿面文案：副标题一句固定提示，底部一行说明 -->
+    <string name="pin_subtitle">请输入 4 位家长密码</string>
+    <string name="pin_hint_soft">默认 0000，进入后可修改</string>
+    <string name="pin_hint_custom">忘记密码可在家长网页重置</string>
     <string name="pin_wrong_attempts">密码错误，还可以试 %1$d 次</string>
     <string name="pin_locked">密码错误次数过多，已退出家长设置</string>
-
-    <string name="parent_import_key">导入密钥</string>
-    <string name="parent_import_ok">已从 %1$s 导入 Key 与代理地址</string>
-    <string name="parent_import_missing">U 盘根目录没有 tmdb_key.txt（第一行 Key，第二行代理地址）</string>
 
     <string name="notif_channel_name">观看计时</string>
     <string name="notif_title">儿童影院正在计时</string>
@@ -141,11 +211,8 @@
     <string name="parent_remote_sync">同步网盘</string>
     <string name="parent_open_cloud">打开网盘</string>
     <string name="parent_desc_rescan">重新扫描全部媒体</string>
-    <string name="parent_desc_scrape">刮削未完成条目</string>
-    <string name="parent_desc_rescrape_all">清空封面并重新刮削</string>
     <string name="parent_desc_cloud">网盘入口：浏览 Alist 上的全部视频</string>
     <string name="parent_desc_live">直播入口：播放 M3U 订阅的频道</string>
-    <string name="parent_desc_import_key">从 U 盘导入 TMDB Key</string>
     <string name="parent_desc_reset">把今日已看的分钟数清零</string>
     <string name="parent_open_live">进入直播</string>
     <string name="parent_remote_syncing">开始同步网盘…</string>
@@ -161,13 +228,57 @@
     <string name="player_osd_fast">加速 %1$s</string>
     <string name="player_osd_slow">慢放 %1$s</string>
     <string name="player_osd_normal_speed">恢复正常速度</string>
-    <string name="player_osd_help">← → 快进快退 · ↑ ↓ 倍速 · OK 播放/暂停</string>
+    <string name="player_osd_help">OK 播放/暂停 · ← → 快进快退 · ↑ ↓ 上下集 · MENU 倍速</string>
     <string name="player_next_episode">下一集 · %1$s</string>
+    <string name="player_prev_episode">上一集 · %1$s</string>
+    <string name="player_no_next">没有下一集</string>
+    <string name="player_no_prev">没有上一集</string>
     <string name="player_fallback">已切换到兼容播放</string>
     <string name="player_error_vlc">兼容模式也解不了这个视频，可能是片源损坏，建议换一个</string>
+
+    <!-- 播放器 OSD 控制条（PS-04） -->
+    <string name="player_key_play">播放</string>
+    <string name="player_key_pause">暂停</string>
+    <string name="player_paused">已暂停</string>
+    <string name="player_resumed">播放中</string>
+    <string name="player_key_prev">上一集</string>
+    <string name="player_key_next">下一集</string>
+    <string name="player_key_mute">音量</string>
+    <string name="player_key_muted">已静音</string>
+    <string name="player_back">返回</string>
+    <!-- 顶栏副标题：集号 + 单集名，如「第 3 集 · 出发吧」 -->
+    <string name="player_sub_join">%1$s · %2$s</string>
+    <string name="player_episode_of">第 %1$d 集</string>
+    <string name="player_episode_of_season">第 %1$d 季 · 第 %2$d 集</string>
+    <string name="player_ctrl_hint">左右键快进 · 返回键收起控制条</string>
+    <string name="player_ctrl_hint_live">上下键换台 · OK 频道列表 · 返回键收起</string>
+    <string name="player_mute_on">已静音</string>
+    <string name="player_mute_off">音量已恢复</string>
     <string name="parent_web_hint">用手机或电脑连同一个 Wi-Fi，浏览器打开：</string>
     <string name="parent_web_code">访问码：%1$s</string>
     <string name="parent_web_scope">网页端可设置 TMDB Key、精确分钟数、答错冷却、媒体目录、家长 PIN，以及给合集手动分类。</string>
     <string name="parent_tv_hint">下面这些可以用遥控器左右键直接调：</string>
     <string name="parent_web_only_items">需要打字才能填的项都放在网页端；电视上没有数字键和软键盘，不在这里硬塞输入框。</string>
+
+    <!-- 休息遮罩（PS-08）：面板 + 倒计时 + 屏上家长入口 -->
+    <string name="rest_countdown_min">还有 %1$d 分钟</string>
+    <string name="rest_countdown_sec">还有 %1$d 秒</string>
+    <string name="rest_ready">休息好了</string>
+    <string name="rest_need_rest">该歇一会儿了</string>
+    <string name="rest_msg">眼睛休息一下，我们等会儿再见</string>
+    <string name="rest_sub">屏幕已经调暗，看看远处，让眼睛放松一下</string>
+    <string name="rest_action_parent">家长设置</string>
+    <string name="rest_hint">长按 OK 答题继续 · 长按 MENU 家长设置</string>
+
+    <!-- 熄屏等待屏（PS-10）：待机画面 + 时间日期 -->
+    <string name="saver_hint">按遥控器任意键继续观看</string>
+    <string name="saver_brand">儿童影院 · 休息中</string>
+    <string name="saver_date">%1$d 月 %2$d 日 %3$s</string>
+    <string name="saver_weekday_mon">星期一</string>
+    <string name="saver_weekday_tue">星期二</string>
+    <string name="saver_weekday_wed">星期三</string>
+    <string name="saver_weekday_thu">星期四</string>
+    <string name="saver_weekday_fri">星期五</string>
+    <string name="saver_weekday_sat">星期六</string>
+    <string name="saver_weekday_sun">星期日</string>
 </resources>

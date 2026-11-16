@@ -1,18 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    休息遮罩（PS-08 纯熄屏版）
+
+    到点直接进这块画面，不再弹中央提示卡：
+      1. layer_base 全屏底
+      2. layer_overlay 压暗，保留一点画面层次
+      3. 随机插画更低透出，让人看得出"电视还活着"而不是死机
+      4. 底部一行极淡的操作提示（不是弹窗，不遮挡任何内容）
+
+    解锁方式藏在按键里，屏上不做入口：
+      · 长按 OK  → 一道算术题，答对回到播放
+      · 长按 MENU → 家长设置（先过 PIN）
+
+    根容器自己持有焦点：没有可点控件时，遥控器按键才不会空转。
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black"
+    android:background="@color/layer_base"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
     android:keepScreenOn="true">
 
-    <!-- 休息图本身已经画了"休息一下"等文案，这里不再叠加标题 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/layer_overlay" />
+
     <ImageView
         android:id="@+id/rest_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:alpha="0.18"
         android:contentDescription="@null"
         android:scaleType="centerCrop" />
 
-    <!-- 画面之外不加任何文字：休息就是安安静静一张插画。
-         继续观看＝长按 OK（不写在屏幕上），家长设置＝长按 MENU。 -->
+    <!-- 唯一一行文字：冷却中报剩余时间，冷却结束提示怎么解锁 -->
+    <TextView
+        android:id="@+id/rest_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="@dimen/home_footer_bottom"
+        android:alpha="0.55"
+        android:text="@string/rest_hint"
+        android:textColor="@color/text_3"
+        android:textSize="@dimen/text_caption" />
 </FrameLayout>

@@ -7,7 +7,6 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
@@ -17,20 +16,20 @@ import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.launch
 
 /**
- * 黑屏遮罩：停播后全屏置顶，显示休息插画，屏蔽返回键。
+ * 休息遮罩：观看时长到期后叠在最上层，**直接全屏熄屏**，不弹任何提示框。
  *
  * 解锁方式：**长按 OK** → 弹家长验证（一道算术题 + 屏幕数字键盘）→ 答对继续播放。
  *
- * 以前是冷却一结束就自动把题贴到屏幕上，可这台电视的遥控器连数字键都没有，
- * 题根本没法答，小孩只会看到一块一直挡着的屏。现在改成安静地等，
- * 想继续看就长按 OK，题也自带一块能用方向键操作的键盘。
+ * 和「熄屏等待屏」[ScreensaverActivity] 是两条流程，别再混：
+ *  · 本页 = 不许继续看，要验证；
+ *  · 熄屏 = 没人操作，任意键就回。
  *
- *  - SESSION：长按 OK 可验证解锁（冷却没走完时长按静默忽略，屏幕上不写字）
- *  - 长按 MENU 进家长设置
+ *  - SESSION：长按 OK 可验证解锁（冷却没走完时长按静默忽略）
+ *  - 长按 MENU：先过 PIN 再进家长页
  *
  * 每日总限时已取消，遮罩只由「本轮时长用尽」触发，答对即再给一轮。
  */
-class RestOverlayActivity : AppCompatActivity() {
+class RestOverlayActivity : BaseActivity() {
 
     private lateinit var binding: ActivityRestOverlayBinding
     private var reason: RestReason = RestReason.SESSION
@@ -53,9 +52,11 @@ class RestOverlayActivity : AppCompatActivity() {
             if (isFinishing) return
             if (cooldownLeft > 0) {
                 cooldownLeft--
+                renderHint()
                 handler.postDelayed(this, 1_000L)
             } else {
                 canVerify = true
+                renderHint()
             }
         }
 
@@ -63,6 +64,7 @@ class RestOverlayActivity : AppCompatActivity() {
             handler.removeCallbacks(this)
             cooldownLeft = seconds.coerceAtLeast(0)
             canVerify = cooldownLeft <= 0
+            renderHint()
             if (cooldownLeft > 0) handler.postDelayed(this, 1_000L)
         }
     }
@@ -74,32 +76,14 @@ class RestOverlayActivity : AppCompatActivity() {
         }
     }
 
-    /** 休息图轮播：一张图停在屏幕上太久会让小孩盯着不动，20 秒换一张 */
-    private val imageTicker = object : Runnable {
-        private var index = -1
-
-        override fun run() {
-            if (isFinishing) return
-            index = (index + 1) % REST_IMAGES.size
-            binding.restImage.setImageResource(REST_IMAGES[index])
-            handler.postDelayed(this, IMAGE_INTERVAL_MS)
-        }
-
-        fun start() {
-            // 每次进入随机起点，避免每天都从同一张开始
-            index = (0 until REST_IMAGES.size).random() - 1
-            run()
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityRestOverlayBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // 原来把窗口亮度压到 0 是为了"熄屏"；现在要显示休息图，压到 0 就什么都看不见了。
-        // 取 0.45：明显比看视频暗，又不至于让画面糊成一片。
+        // 「熄屏」就真的压暗：0.18 只剩一层轮廓，能看出电视没死机，又不刺眼。
+        // 原来 0.45 是为了让中央面板看得清；面板去掉之后没必要亮着。
         window.attributes = window.attributes.apply {
             screenBrightness = REST_BRIGHTNESS
         }
@@ -111,8 +95,6 @@ class RestOverlayActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             )
 
-        imageTicker.start()
-
         reason = intent.getStringExtra(EXTRA_REASON)
             ?.let { runCatching { RestReason.valueOf(it) }.getOrNull() }
             ?: WatchController.state.value.restReason
@@ -120,6 +102,16 @@ class RestOverlayActivity : AppCompatActivity() {
 
         // 熄屏语音：让小孩不用盯着屏幕就知道该歇了
         com.kidstv.player.util.TtsController.play(R.raw.tts_session)
+
+        // 背景插画：从 12 张图池里抽一张，18% 透出，只要"电视还活着"的暗示。
+        // 不再轮播——稿面是一张安静的画面，来回换图反而更吸引注意力。
+        lifecycleScope.launch {
+            binding.restImage.setImageResource(SaverPool.next(ServiceLocator.settings))
+        }
+
+        // 屏上没有可点控件了，焦点交给根容器：否则遥控器按键会落空，
+        // 长按判定也可能因为窗口没有焦点而收不到。
+        binding.root.post { binding.root.requestFocus() }
 
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
@@ -134,6 +126,8 @@ class RestOverlayActivity : AppCompatActivity() {
         super.onResume()
         WatchController.markOverlayVisible(true)
         window.attributes = window.attributes.apply { screenBrightness = REST_BRIGHTNESS }
+        // 从验证弹层 / 家长页回来时，焦点可能丢了，补回来
+        if (window.currentFocus == null && !challengeShowing) binding.root.requestFocus()
     }
 
     override fun onPause() {
@@ -144,6 +138,15 @@ class RestOverlayActivity : AppCompatActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    /** 底部那行小字：冷却中报剩余时间，冷却结束改回「怎么解锁」 */
+    private fun renderHint() {
+        binding.restHint.text = when {
+            cooldownLeft >= 60 -> getString(R.string.rest_countdown_min, cooldownLeft / 60)
+            cooldownLeft > 0 -> getString(R.string.rest_countdown_sec, cooldownLeft)
+            else -> getString(R.string.rest_hint)
+        }
     }
 
     /** 长按 OK：冷却好了才出题；冷却中静默忽略，不打扰画面 */
@@ -199,29 +202,23 @@ class RestOverlayActivity : AppCompatActivity() {
         // 验证面板开着时，按键交给弹层自己处理
         if (challengeShowing) return super.dispatchKeyEvent(event)
 
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (event.isLongPress) {
-                when (event.keyCode) {
-                    // 长按 OK = 家长验证；短按什么都不做
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        requestVerify()
-                        return true
-                    }
+        if (event.action == KeyEvent.ACTION_DOWN && event.isLongPress) {
+            when (event.keyCode) {
+                // 长按 OK = 家长验证
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    requestVerify()
+                    return true
+                }
 
-                    KeyEvent.KEYCODE_MENU -> {
-                        openParentSettings()
-                        return true
-                    }
+                KeyEvent.KEYCODE_MENU -> {
+                    openParentSettings()
+                    return true
                 }
             }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                event.keyCode == KeyEvent.KEYCODE_ENTER
-            ) {
-                // 短按不要落到下面的控件上，免得小孩乱按触发点击
-                return true
-            }
         }
-        return super.dispatchKeyEvent(event)
+        // 屏上没有可点控件：短按什么都不做，避免小孩拿短按一路试过去。
+        // 只放行长按（上面已处理），其余按键吞掉，防止系统焦点搜索出杂音。
+        return true
     }
 
     private fun checkNewDay() {
@@ -255,7 +252,12 @@ class RestOverlayActivity : AppCompatActivity() {
                     startActivity(Intent(this@RestOverlayActivity, ParentSettingsActivity::class.java))
                     finish()
                 },
-                onDismiss = { challengeShowing = false }
+                onDismiss = {
+                    // 面板被返回键关掉：除了复位守卫，还要把焦点还给根容器，
+                    // 否则遥控器在这里会「失灵」（没有任何 View 持有焦点）
+                    challengeShowing = false
+                    binding.root.post { binding.root.requestFocus() }
+                }
             ).show()
         }
     }
@@ -263,13 +265,7 @@ class RestOverlayActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_REASON = "extra_reason"
 
-        /** AI 生成的猫咪休息图，drawable-nodpi/rest_01..10.jpg */
-        private val REST_IMAGES = intArrayOf(
-            R.drawable.rest_01, R.drawable.rest_02, R.drawable.rest_03, R.drawable.rest_04,
-            R.drawable.rest_05, R.drawable.rest_06, R.drawable.rest_07, R.drawable.rest_08,
-            R.drawable.rest_09, R.drawable.rest_10
-        )
-        private const val IMAGE_INTERVAL_MS = 20_000L
-        private const val REST_BRIGHTNESS = 0.45f
+        /** 纯熄屏：只留一层轮廓，能看出电视没死机又不刺眼 */
+        private const val REST_BRIGHTNESS = 0.18f
     }
 }
