@@ -139,23 +139,10 @@
     <dimen name="row_chev_size">29sp</dimen>
 
     <!--
-        休息遮罩面板（PS-08）
-        稿面 880×460、内边距 48/64、Logo 48（screen-rest.html .rs-panel），
-        1dp = 1px 后直接照抄，不再折算。
+        休息遮罩（PS-08）在 v1.20.x 改为「纯熄屏 + 底部一行提示」，中央面板整块删掉，
+        稿面那套 880×460 面板与文案节奏的 token 随之作废（rest_panel_* / rest_logo /
+        rest_big* / rest_msg* / rest_sub_top / rest_btn_top）。
     -->
-    <dimen name="rest_panel_w">880dp</dimen>
-    <dimen name="rest_panel_min_h">460dp</dimen>
-    <dimen name="rest_panel_pad_v">48dp</dimen>
-    <dimen name="rest_panel_pad_h">64dp</dimen>
-    <dimen name="rest_logo">48dp</dimen>
-
-    <!-- 休息遮罩文案节奏（screen-rest.html .rs-panel：big 48/28、msg 22/22、sub 16/14、按钮 42） -->
-    <dimen name="rest_big">62sp</dimen>
-    <dimen name="rest_big_top">28dp</dimen>
-    <dimen name="rest_msg">29sp</dimen>
-    <dimen name="rest_msg_top">22dp</dimen>
-    <dimen name="rest_sub_top">14dp</dimen>
-    <dimen name="rest_btn_top">42dp</dimen>
 
     <!-- 熄屏等待屏（PS-10）：时间 76、左下 96（screen-screensaver.html .ss-time / .ss-clock） -->
     <dimen name="saver_clock">99sp</dimen>

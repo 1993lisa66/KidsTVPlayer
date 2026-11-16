@@ -264,14 +264,9 @@
     <string name="parent_tv_hint">下面这些可以用遥控器左右键直接调：</string>
     <string name="parent_web_only_items">需要打字才能填的项都放在网页端；电视上没有数字键和软键盘，不在这里硬塞输入框。</string>
 
-    <!-- 休息遮罩（PS-08）：面板 + 倒计时 + 屏上家长入口 -->
+    <!-- 休息遮罩（PS-08）：v1.20.x 起不再有中央面板，只留底部一行提示 + 倒计时 -->
     <string name="rest_countdown_min">还有 %1$d 分钟</string>
     <string name="rest_countdown_sec">还有 %1$d 秒</string>
-    <string name="rest_ready">休息好了</string>
-    <string name="rest_need_rest">该歇一会儿了</string>
-    <string name="rest_msg">眼睛休息一下，我们等会儿再见</string>
-    <string name="rest_sub">屏幕已经调暗，看看远处，让眼睛放松一下</string>
-    <string name="rest_action_parent">家长设置</string>
     <string name="rest_hint">长按 OK 答题继续 · 长按 MENU 家长设置</string>
 
     <!-- 熄屏等待屏（PS-10）：待机画面 + 时间日期 -->
