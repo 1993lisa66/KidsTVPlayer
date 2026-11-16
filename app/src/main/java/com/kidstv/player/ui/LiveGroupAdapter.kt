@@ -1,7 +1,6 @@
 package com.kidstv.player.ui
 
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -91,7 +90,8 @@ class LiveGroupAdapter(
             applySelection(selected)
 
             binding.root.setOnClickListener { onPicked(entry) }
-            binding.root.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            // 焦点即选择；光晕与描边由 FocusFx + bg_live_group 负责，这里只管业务
+            FocusFx.attach(binding.root, scale = 1f) { hasFocus ->
                 if (hasFocus) onPicked(entry)
             }
         }
@@ -99,7 +99,6 @@ class LiveGroupAdapter(
         /** 背景和文字色都靠 state_selected：label 是 duplicateParentState，状态写在根上 */
         fun applySelection(selected: Boolean) {
             binding.root.isSelected = selected
-            binding.bar.visibility = if (selected) View.VISIBLE else View.INVISIBLE
         }
     }
 

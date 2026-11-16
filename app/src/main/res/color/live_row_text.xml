@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 频道行的文字：焦点行是琥珀实心底，白字会糊，换深色 -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="@color/text_on_accent" android:state_focused="true" />
-    <item android:color="@color/text_primary" />
-</selector>

@@ -34,8 +34,12 @@
     <string name="live_group_all">全部</string>
     <string name="live_favorite">我的收藏</string>
     <string name="live_group_none">未分组</string>
-    <string name="live_hint_bar">上下 换台\u3000·\u3000OK 全屏\u3000·\u3000左键 分组\u3000·\u3000MENU 刷新</string>
-    <string name="live_channel_position">%1$d / %2$d</string>
+    <!-- 顶栏副标题与面板分组标题（PS-05 稿面：我的订阅 · 共 128 个频道 / 频 道 分 组） -->
+    <string name="live_page_title">电视直播</string>
+    <string name="live_sub">我的订阅 · 共 %1$d 个频道</string>
+    <string name="live_group_label">频 道 分 组</string>
+    <!-- 信息卡第二行：第 N / M 台 · 分组名（EPG 时段与简介未接入，见 UI-GAP-AUDIT PS05-07） -->
+    <string name="live_info_meta">第 %1$d / %2$d 台\u3000·\u3000%3$s</string>
     <string name="live_preview_connecting">正在连接…</string>
     <string name="live_preview_failed">这个台暂时放不出来</string>
     <string name="live_preview_empty">这个分组还没有频道</string>

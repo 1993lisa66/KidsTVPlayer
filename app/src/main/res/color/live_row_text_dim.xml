@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 频道号：和台名同一行，焦点时一起转深色，否则灰一档做次要信息 -->
+<!--
+    频道序号 / 台标位的文字色。
+
+    底不再是琥珀实心，所以焦点态不需要转深色了：
+    正在播的那一台用 brand 点一下（它就是画面里那一路），
+    焦点行提亮一档，其余保持 text_3 的次要信息层级。
+-->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="#99000000" android:state_focused="true" />
-    <item android:color="@color/text_dim" />
+    <item android:color="@color/brand" android:state_selected="true" />
+    <item android:color="@color/text_2" android:state_focused="true" />
+    <item android:color="@color/text_3" />
 </selector>

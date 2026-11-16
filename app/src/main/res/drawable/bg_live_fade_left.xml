@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分组胶囊行的左渐隐：同 bg_live_fade_right，方向相反（面板色 → 透明） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:endColor="#00141A2B"
+        android:startColor="#F5141A2B"
+        android:type="linear" />
+</shape>

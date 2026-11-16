@@ -104,7 +104,8 @@ class LiveChannelAdapter(
                 onToggleFavorite(channel)
                 true
             }
-            binding.root.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            // 整行不缩放（缩放会把相邻行挤变形），只走光晕复用；焦点变化另外通知预览
+            FocusFx.attach(binding.root, scale = 1f) { hasFocus ->
                 paintHeart(hasFocus)
                 if (hasFocus) onPreview(channel)
             }
@@ -131,7 +132,8 @@ class LiveChannelAdapter(
                 binding.logo.setImageDrawable(null)
                 binding.logo.visibility = View.INVISIBLE
                 binding.number.visibility = View.VISIBLE
-                binding.number.text = number.toString()
+                // 稿面的序号是两位（01 / 02 …）：一位数补零，整列左对齐才齐
+                binding.number.text = "%02d".format(number)
                 return
             }
 
@@ -157,15 +159,21 @@ class LiveChannelAdapter(
         }
 
         /**
-         * 心形的颜色要在焦点变化时自己刷 ——
-         * 焦点行是琥珀实心底，实心琥珀心形会整个糊在一起，得转成深色。
+         * 心形的显示与颜色。
+         *
+         * 只有「已收藏」或「正在聚焦」的行才画心：以前每个台都挂一颗灰心，
+         * 整列看下来像全都未收藏，收藏反而是最不显眼的那颗。
+         * 聚焦行也不再是琥珀实底（改成提亮一档的深色面 + 左缘竖条），
+         * 所以已收藏的心可以一直是 brand，不用跟着焦点改色再闪一下。
          */
         private fun paintHeart(focused: Boolean) {
             val item = row ?: return
+            binding.favorite.visibility = if (item.favorite || focused) View.VISIBLE else View.INVISIBLE
+            if (binding.favorite.visibility != View.VISIBLE) return
             val color = when {
-                focused -> R.color.text_on_accent
-                item.favorite -> R.color.accent
-                else -> R.color.text_secondary
+                item.favorite -> R.color.brand
+                focused -> R.color.text_2
+                else -> R.color.text_3
             }
             binding.favorite.setImageResource(
                 if (item.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline

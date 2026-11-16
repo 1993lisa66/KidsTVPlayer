@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    分组胶囊行的左右渐隐（PS-05 `.lv-grouprow` 的溢出提示）
+
+    分组数超过面板宽度时（360 宽只排得下 5 枚），末位胶囊会被硬切掉半个字，
+    看起来像布局出错。用一条与面板同色的渐隐把「还能继续滚」画出来 ——
+    颜色取面板的 rgba(20,26,43,.96)，所以过渡看不出接缝。
+
+    angle=0 是从左往右，右渐隐用「透明 → 面板色」。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:endColor="#F5141A2B"
+        android:startColor="#00141A2B"
+        android:type="linear" />
+</shape>

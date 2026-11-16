@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    焦点行的左侧指示条（PS-05 `.lv-ch .ind`）：4dp 宽、上下各缩 10dp。
+
+    用 selector-of-shape 而不是「颜色状态列表 + background」：
+    颜色状态列表只能当 textColor / tint 用，直接塞进 android:background 会抛
+    Resources$NotFoundException（<item> 少了 drawable 属性）。
+
+    焦点态由 duplicateParentState 从行根传下来，不需要在适配器里切 visibility，
+    回收复用时也不会留下残影。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#00000000" />
+        </shape>
+    </item>
+</selector>

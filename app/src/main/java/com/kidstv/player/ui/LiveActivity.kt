@@ -5,10 +5,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
-import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
@@ -32,6 +33,9 @@ import com.kidstv.player.data.live.LiveQueue
 import com.kidstv.player.databinding.ActivityLiveBinding
 import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 直播页：左「分组」 / 中「频道列表」 / 右「预览画面」。
@@ -45,7 +49,7 @@ import kotlinx.coroutines.launch
  * （首页点「直播」要先过家长 PIN，见 [MainActivity]），所以这里不再判一次。
  */
 @OptIn(UnstableApi::class)
-class LiveActivity : AppCompatActivity() {
+class LiveActivity : BaseActivity() {
 
     private lateinit var binding: ActivityLiveBinding
 
@@ -75,6 +79,18 @@ class LiveActivity : AppCompatActivity() {
     /** 焦点是否刚从全屏播放页回来：是的话把焦点挪到换过的那一行 */
     private var returningFromPlayback = false
 
+    /**
+     * 从播放页回来时要落到的台。
+     *
+     * 只在窗口真正拿回焦点时才处理：Activity 恢复时框架会把焦点还原到
+     * 进播放页之前那一行，早于 onResume 里的 requestFocus 生效，
+     * 结果就是「画面已经是新台，高亮还停在旧台」。
+     */
+    private var pendingFocusKey: String? = null
+
+    /** 这个时刻之前收到的 BACK up 属于「播放页那次按键」，直接吞掉 */
+    private var swallowBackUpAt = 0L
+
     private var loading = false
 
     /** 频道是否已经成功拉到过一次；没拉到时收藏变化不需要重画 */
@@ -97,6 +113,22 @@ class LiveActivity : AppCompatActivity() {
     private var pendingForce = false
 
     private val previewHandler = Handler(Looper.getMainLooper())
+
+    /** 左侧频道浮层是否已经淡出（PS05-08）：淡出后第一下按键只负责唤醒 */
+    private var panelDimmed = false
+
+    /** 8 秒不动就把浮层收掉，让画面占满左半边 */
+    private val panelIdle = Runnable { dimPanel() }
+
+    /** 顶栏右上角时钟（稿面 20 → 26sp）：分钟级刷新，格式与播放页一致 */
+    private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    private val clockTick = object : Runnable {
+        override fun run() {
+            binding.liveClock.text = clockFormat.format(Date())
+            previewHandler.postDelayed(this, CLOCK_TICK_MS)
+        }
+    }
 
     private val httpFactory by lazy {
         DefaultHttpDataSource.Factory()
@@ -152,9 +184,19 @@ class LiveActivity : AppCompatActivity() {
         binding = ActivityLiveBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.rail.layoutManager = LinearLayoutManager(this)
+        // 分组是**一行横向胶囊**（稿面 .lv-grouprow），不是竖栏：横向滚动，焦点左右移动
+        binding.rail.layoutManager =
+            LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
         binding.rail.adapter = railAdapter
         binding.rail.itemAnimator = null
+        binding.rail.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                syncRailFades()
+            }
+        })
+        // 首帧就要算一次：列表不滚也有「能不能继续滚」这回事，
+        // 光靠 scroll 回调要等用户先按一下才亮起渐隐
+        binding.rail.doOnLayout { syncRailFades() }
 
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = listAdapter
@@ -163,6 +205,10 @@ class LiveActivity : AppCompatActivity() {
         // 预览窗不接受焦点：OK 键永远落在频道行上（否则会先"跳进"播放器）
         binding.previewPlayer.isFocusable = false
         binding.previewPlayer.isClickable = false
+
+        // 稿面顶栏有返回键：点它退出本页（返回键仍然可用，两条路都通）
+        binding.btnBack.setOnClickListener { finish() }
+        FocusFx.attach(binding.btnBack, scale = 1f)
 
         observeFavorites()
         load(force = false)
@@ -192,7 +238,7 @@ class LiveActivity : AppCompatActivity() {
         if (loading) return
         loading = true
         binding.empty.setText(R.string.live_loading)
-        binding.empty.isVisible = rows.isEmpty()
+        setEmptyVisible(rows.isEmpty())
 
         lifecycleScope.launch {
             val config = ServiceLocator.settings.live()
@@ -218,6 +264,8 @@ class LiveActivity : AppCompatActivity() {
             loading = false
             allChannels = channels
             numbers = channels.mapIndexed { index, channel -> channel.key to index + 1 }.toMap()
+            // 顶栏副标题：「我的订阅 · 共 N 个频道」
+            binding.liveSub.text = getString(R.string.live_sub, channels.size)
 
             val error = ServiceLocator.live.lastError
             when {
@@ -256,7 +304,11 @@ class LiveActivity : AppCompatActivity() {
             )
         }
         entries = list
-        railAdapter.submitList(list) { railAdapter.setSelected(selectedKey) }
+        railAdapter.submitList(list) {
+            railAdapter.setSelected(selectedKey)
+            // 列表换完之后才知道能不能滚，渐隐必须在这时候再算一次
+            syncRailFadesSoon()
+        }
     }
 
     private fun select(key: String) {
@@ -278,6 +330,43 @@ class LiveActivity : AppCompatActivity() {
         selectedKey = entry.key
         railAdapter.setSelected(entry.key)
         render()
+    }
+
+    /** 当前分组名，填信息卡第二行；虚拟分组（全部 / 我的收藏）也照实报出来 */
+    private fun currentGroupLabel(): String =
+        entries.firstOrNull { it.key == selectedKey }?.label
+            ?: getString(R.string.live_group_all)
+
+    /** 焦点是否已经落在最后一枚分组胶囊上（用来决定右键是「下一个分组」还是「进列表」） */
+    private fun isOnLastGroup(): Boolean {
+        val focused = binding.rail.findFocus() ?: return true
+        val position = binding.rail.getChildAdapterPosition(focused)
+        return position < 0 || position >= railAdapter.itemCount - 1
+    }
+
+    /**
+     * 分组行的两端渐隐。
+     *
+     * 只在「还能继续滚」的那一侧亮起：这样分组少（一屏排得下）时什么也不显示，
+     * 分组多时右侧会渐隐出一条暗示，末位胶囊不再被硬切半个字。
+     */
+    private fun syncRailFades() {
+        binding.railFadeLeft.isVisible = binding.rail.canScrollHorizontally(-1)
+        binding.railFadeRight.isVisible = binding.rail.canScrollHorizontally(1)
+    }
+
+    /**
+     * 延后一帧再算渐隐。
+     *
+     * `submitList` 的回调里子项还没测量完，这时问 `canScrollHorizontally` 一律是 false，
+     * 渐隐就永远不亮。等一帧让 RecyclerView 布完，再补一次（300ms 那次是兜底，
+     * 因为首帧里 adapter 数据量还可能被 DiffUtil 分批交付）。
+     */
+    private fun syncRailFadesSoon() {
+        binding.rail.postOnAnimation {
+            syncRailFades()
+            binding.rail.postOnAnimationDelayed({ syncRailFades() }, 300L)
+        }
     }
 
     /**
@@ -302,18 +391,24 @@ class LiveActivity : AppCompatActivity() {
             ?: rows.firstOrNull()?.channel
 
         listAdapter.submitList(rows) {
+            // 列表换了内容，浮层的 8 秒倒计时重新开始
+            armPanelIdle()
             if (rows.isEmpty()) {
                 binding.empty.setText(
                     if (entry.key == LiveEntry.KEY_FAVORITE) R.string.live_favorite_empty
                     else R.string.live_empty
                 )
-                binding.empty.isVisible = true
+                setEmptyVisible(true)
                 clearPreview()
                 // 右边空着会像"坏了"：给一句说明，画面区保持安静
                 binding.previewStatus.setText(R.string.live_preview_empty)
                 binding.previewStatus.isVisible = true
+                // 列表被藏起来后如果焦点跟着没了，交给分组栏 —— 否则遥控器就失灵了
+                if (binding.rail.findFocus() == null) {
+                    binding.rail.post { if (binding.rail.findFocus() == null) focusRail() }
+                }
             } else {
-                binding.empty.isVisible = false
+                setEmptyVisible(false)
             }
             target?.let { listAdapter.setPlaying(it.key) }
         }
@@ -342,9 +437,17 @@ class LiveActivity : AppCompatActivity() {
         previewReady = false
         previewHandler.removeCallbacks(previewWatchdog)
 
-        binding.previewName.text = channel.name
         val number = numbers[channel.key] ?: 0
-        binding.previewIndex.text = getString(R.string.live_channel_position, number, allChannels.size)
+        // 信息卡：台名 + 「第 N / M 台 · 分组」。稿面这一格是 EPG 时段与简介，
+        // 没接 EPG 之前先填我们确实知道的内容，不编造节目表
+        binding.previewName.text = channel.name
+        binding.previewIndex.text = getString(
+            R.string.live_info_meta,
+            number,
+            allChannels.size,
+            currentGroupLabel()
+        )
+        binding.infoCard.isVisible = true
         bindPreviewLogo(channel)
 
         // 台标一直在，画面出来才藏：起播这一两秒先给个看着像样的东西
@@ -456,6 +559,8 @@ class LiveActivity : AppCompatActivity() {
         previewKey = null
         binding.previewName.text = ""
         binding.previewIndex.text = ""
+        // 没有台在播时信息卡整块收掉：留一个空框比没有更让人以为界面坏了
+        binding.infoCard.isVisible = false
         binding.previewStatus.isVisible = false
         binding.previewLogo.isVisible = false
     }
@@ -498,23 +603,49 @@ class LiveActivity : AppCompatActivity() {
     // ---------- 焦点导航 ----------
 
     /** 把焦点放到当前预览行（没有预览时放第一行） */
-    private fun focusCurrentRow() {
+    private fun focusCurrentRow(retries: Int = 0, force: Boolean = false) {
         // 列表空时不动焦点：这时候去 requestFocus 会落到 rail 的第一项上，
         // 反而把「我的收藏为空」的分组又切回「全部」
         if (rows.isEmpty()) return
-        val manager = binding.list.layoutManager as? LinearLayoutManager ?: return
         val position = rows.indexOfFirst { it.channel.key == previewKey }.takeIf { it >= 0 } ?: 0
-        // 用 scrollToPosition 而不是 WithOffset：已在屏幕里的行不该被顶到最上面
-        manager.scrollToPosition(position)
-        binding.list.post { manager.findViewByPosition(position)?.requestFocus() }
+        focusListPosition(position, retries, force)
     }
 
     /** 把焦点放到指定频道行，并保证它可见 */
-    private fun focusRow(key: String) {
-        val manager = binding.list.layoutManager as? LinearLayoutManager ?: return
+    private fun focusRow(key: String, retries: Int = 0, force: Boolean = false) {
         val position = rows.indexOfFirst { it.channel.key == key }.takeIf { it >= 0 } ?: return
+        focusListPosition(position, retries, force)
+    }
+
+    /**
+     * 把焦点放到列表第 [position] 行。
+     *
+     * [ListAdapter.submitList] 的 diff 是异步的：刚拉完频道就 requestFocus 时，
+     * 列表里还没有子 View，`findViewByPosition` 返回 null，焦点会悬空 ——
+     * 遥控器上表现为「方向键、OK 全都没反应」，只能退出重进。
+     * 这里每 [FOCUS_RETRY_MS] 重试一次，直到行视图真的挂上或者超时。
+     *
+     * [force] 用于「从播放页回来」：这时框架刚把焦点还原到旧行，
+     * 必须盖掉它，否则高亮和正在播的台对不上。
+     */
+    private fun focusListPosition(position: Int, retries: Int, force: Boolean) {
+        val manager = binding.list.layoutManager as? LinearLayoutManager ?: return
+        // 用 scrollToPosition 而不是 WithOffset：已在屏幕里的行不该被顶到最上面
         manager.scrollToPosition(position)
-        binding.list.post { manager.findViewByPosition(position)?.requestFocus() }
+        binding.list.post {
+            val view = manager.findViewByPosition(position)
+            when {
+                view == null -> if (retries < FOCUS_RETRY_MAX) {
+                    binding.list.postDelayed(
+                        { focusListPosition(position, retries + 1, force) },
+                        FOCUS_RETRY_MS
+                    )
+                }
+                // 焦点已经被用户放到别处（比如左栏各分组）就别抢回来
+                !force && (binding.list.findFocus() != null || binding.rail.findFocus() != null) -> Unit
+                else -> view.requestFocus()
+            }
+        }
     }
 
     /**
@@ -571,6 +702,36 @@ class LiveActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    /**
+     * 空态与左栏互斥。
+     *
+     * 没有频道时左栏（360 宽的面板）还在，就是一条空着的深色浮层；
+     * 空文案还只能挤在这一列里，像布局没加载完。空的时候整块收起来。
+     */
+    /**
+     * 空态。
+     *
+     * 分两种情形：
+     * - 整份源都没有频道（[entries] 为空，没配置/解析失败）：浮层一起收掉，整屏给文案；
+     * - 只是当前分组没有台（比如收藏夹空着）：**分组栏必须留着** ——
+     *   否则浮层一藏，焦点跟着列表一起没了，用户被卡在空分组里，
+     *   除了退出页面没有别的路可走。
+     */
+    private fun setEmptyVisible(show: Boolean) {
+        binding.empty.isVisible = show
+        binding.panel.isVisible = !show || entries.isNotEmpty()
+        // 面板是一整块，列表单独收：分组胶囊要留着给空分组当出口
+        binding.list.isVisible = !show
+        binding.infoCard.isVisible = !show
+        // 空分组要留着分组栏，那它必须是看得见、能按键的：把淡出状态一起复位
+        if (show && entries.isNotEmpty()) {
+            previewHandler.removeCallbacks(panelIdle)
+            binding.panel.animate().cancel()
+            binding.panel.alpha = 1f
+            panelDimmed = false
+        }
+    }
+
     private fun showEmpty(message: String) {
         loaded = false
         entries = emptyList()
@@ -578,7 +739,7 @@ class LiveActivity : AppCompatActivity() {
         listAdapter.submitList(emptyList())
         railAdapter.submitList(emptyList())
         binding.empty.text = message
-        binding.empty.isVisible = true
+        setEmptyVisible(true)
         clearPreview()
     }
 
@@ -586,6 +747,19 @@ class LiveActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+
+        // 回到页面时浮层必须可见：从播放页回来时它可能还是淡出状态，
+        // 焦点还在里面，看不见就成"遥控器失灵"了
+        binding.panel.animate().cancel()
+        binding.panel.alpha = 1f
+        binding.infoCard.animate().cancel()
+        binding.infoCard.alpha = 1f
+        panelDimmed = false
+
+        // 顶栏时钟：进页面立刻显示当前时间，之后每分钟刷一次
+        previewHandler.removeCallbacks(clockTick)
+        clockTick.run()
+
         if (!loaded || rows.isEmpty()) return
 
         // 从全屏播放回来：队列里的台可能已经被上下键换过了，跟上
@@ -605,14 +779,34 @@ class LiveActivity : AppCompatActivity() {
         // 和右边正在播的画面不是一个台
         if (returningFromPlayback) {
             returningFromPlayback = false
-            binding.list.post { focusRow(target.key) }
+            pendingFocusKey = target.key
+            swallowBackUpAt = SystemClock.uptimeMillis() + 800
+            // 窗口已经在前台时不会再收到 onWindowFocusChanged，先试一次；
+            // 被框架还原的旧焦点盖掉的话，由 onWindowFocusChanged 补上
+            binding.list.post { focusRow(target.key, force = true) }
+            binding.list.postDelayed({ pendingFocusKey = null }, 800)
         }
+
+        // 重新开始 8 秒倒计时
+        armPanelIdle()
     }
 
     override fun onPause() {
         super.onPause()
         // 进全屏播放前先停声：两路声音叠在一起会听到重影
         runCatching { preview?.pause() }
+        previewHandler.removeCallbacks(panelIdle)
+        previewHandler.removeCallbacks(clockTick)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        // 窗口真正拿回焦点后，框架已经把手里的焦点还给旧行（进入播放页之前的那一行），
+        // 这时才能把它稳稳地挪到新台那一行
+        val key = pendingFocusKey ?: return
+        pendingFocusKey = null
+        focusRow(key, force = true)
     }
 
     override fun onStop() {
@@ -628,8 +822,61 @@ class LiveActivity : AppCompatActivity() {
         (binding.list.layoutManager as? LinearLayoutManager)?.scrollToPosition(position)
     }
 
+    // ---------- 浮层自动淡出（PS05-08） ----------
+
+    /**
+     * 静置 8 秒后把左侧浮层淡出。
+     *
+     * 只改 alpha，不改 visibility：浮层里那一行还拿着焦点，一旦 INVISIBLE，
+     * 框架会把焦点清掉，之后连"按一下唤醒"都接不到。alpha=0 时焦点还在，
+     * 但第一下按键被 [dispatchKeyEvent] 截住只做唤醒，不会顺手换台。
+     */
+    private fun armPanelIdle() {
+        previewHandler.removeCallbacks(panelIdle)
+        if (rows.isNotEmpty()) previewHandler.postDelayed(panelIdle, PANEL_IDLE_MS)
+    }
+
+    private fun dimPanel() {
+        if (panelDimmed || isFinishing) return
+        panelDimmed = true
+        binding.panel.animate().cancel()
+        binding.panel.animate().alpha(0f).setDuration(PANEL_FADE_OUT_MS).start()
+        // 信息卡也是浮层：一起收，画面才干净。它不拿焦点，藏起来不会影响按键
+        binding.infoCard.animate().cancel()
+        binding.infoCard.animate().alpha(0f).setDuration(PANEL_FADE_OUT_MS).start()
+    }
+
+    private fun wakePanel() {
+        previewHandler.removeCallbacks(panelIdle)
+        if (panelDimmed) {
+            panelDimmed = false
+            binding.panel.animate().cancel()
+            binding.panel.animate().alpha(1f).setDuration(PANEL_FADE_IN_MS).start()
+            binding.infoCard.animate().cancel()
+            binding.infoCard.animate().alpha(1f).setDuration(PANEL_FADE_IN_MS).start()
+        }
+        armPanelIdle()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 播放页是「down 就退出」的：那次按键的 up 会落到刚恢复的这里，
+        // 不挡掉的话直播页会跟着一起退出，用户直接从直播摔回首页
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            SystemClock.uptimeMillis() < swallowBackUpAt
+        ) {
+            swallowBackUpAt = 0L
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // 浮层淡出后的第一下只负责唤醒：否则"唤醒"和"换台"会同时发生，
+            // 孩子看到的是画面还在、台已经换了
+            if (panelDimmed) {
+                wakePanel()
+                if (event.keyCode != KeyEvent.KEYCODE_BACK) return true
+            } else {
+                armPanelIdle()
+            }
             when (event.keyCode) {
                 // MENU 刷新：家长改完配置最顺手的动作
                 KeyEvent.KEYCODE_MENU -> {
@@ -637,10 +884,22 @@ class LiveActivity : AppCompatActivity() {
                     return true
                 }
 
-                // 左栏 → 频道列表。RecyclerView 自己不知道该往哪走，这里替它决定
+                // 分组是一行横向胶囊：右键先在胶囊之间走，走到最后一枚才跳进列表。
+                // （以前分组是竖栏，右键一律转列表；改横排后那样会把相邻分组挡住）
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (binding.rail.hasFocus() && isOnLastGroup()) {
+                        // 显式转移：这时候分组栏还拿着焦点，必须强制落焦，
+                        // 否则会被「别抢用户焦点」的保护逻辑挡掉
+                        focusCurrentRow(force = true)
+                        return true
+                    }
+                }
+
+                // 分组 → 列表：分组栏下面紧挨着频道列表，但横向 RecyclerView
+                // 自己的 focusSearch(DOWN) 找不到下方的兄弟节点，这里替它转一次
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (binding.rail.hasFocus()) {
-                        focusCurrentRow()
+                        focusCurrentRow(force = true)
                         return true
                     }
                 }
@@ -670,11 +929,23 @@ class LiveActivity : AppCompatActivity() {
         /** 焦点停下多久才起播：上下键连按时不为一堆台反复 prepare */
         const val PREVIEW_DEBOUNCE_MS = 320L
 
+        /** 左侧浮层静置多久淡出（PS05-08） */
+        const val PANEL_IDLE_MS = 8_000L
+        const val PANEL_FADE_OUT_MS = 400L
+        const val PANEL_FADE_IN_MS = 160L
+
+        /** 顶栏时钟刷新间隔：只显示到分钟，20 秒一次足够，也不会错过整分 */
+        const val CLOCK_TICK_MS = 20_000L
+
         /** 预览起播看门狗：这个时间还没画面就换下一路源 */
         const val PREVIEW_TIMEOUT_MS = 9_000L
 
         /** 预览最多试几路镜像：再往下试只会让人以为页面卡住 */
         const val MAX_PREVIEW_TRIES = 6
+
+        /** 列表行还没挂上时，焦点请求的重试间隔与次数（约 2.4 秒封顶） */
+        const val FOCUS_RETRY_MS = 60L
+        const val FOCUS_RETRY_MAX = 40
 
         /** 和 SettingsStore 里一致的「台名 / 地址」分隔符 */
         const val GOOD_SOURCE_SEP = '\u0000'

@@ -1,38 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    左侧分组项。
-    竖条单独一个 View：drawable 的 selector 只能改背景，改不了「左边那道 3dp」。
-    label 是 duplicateParentState —— 焦点和选中状态都写在根上，
-    子 View 只是跟着显示，省得三个 View 各记一份状态。
+    直播页分组胶囊（PS-05 · screen-live.html `.lv-group`）
+
+    稿面是一行横向排列的胶囊，不是竖排列表：40 高、左右 12 的内边距、13 号字，
+    面板宽 360 刚好排下 5 枚（全部 / 收藏 / 央视 / 卫视 / 电影），再多就横向滚动。
+
+    焦点与选中状态都写在根上，label 靠 duplicateParentState 跟着显示 ——
+    背景 selector（bg_live_group）与文字色 selector（live_group_text）各读同一个状态。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="48dp"
+    android:layout_width="wrap_content"
+    android:layout_height="@dimen/lv_group_h"
+    android:layout_marginEnd="@dimen/lv_group_gap"
     android:clickable="true"
+    android:clipChildren="false"
     android:focusable="true"
-    android:focusableInTouchMode="true"
-    android:paddingStart="10dp"
-    android:paddingEnd="8dp">
+    android:focusableInTouchMode="true">
 
     <TextView
         android:id="@+id/label"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:background="@drawable/bg_live_group"
         android:duplicateParentState="true"
         android:ellipsize="end"
-        android:gravity="center_vertical|start"
+        android:gravity="center"
         android:maxLines="1"
-        android:paddingStart="16dp"
-        android:paddingEnd="8dp"
+        android:paddingStart="@dimen/lv_group_pad_h"
+        android:paddingEnd="@dimen/lv_group_pad_h"
         android:textColor="@color/live_group_text"
-        android:textSize="18sp" />
-
-    <View
-        android:id="@+id/bar"
-        android:layout_width="3dp"
-        android:layout_height="22dp"
-        android:layout_gravity="start|center_vertical"
-        android:background="@color/accent"
-        android:visibility="invisible" />
+        android:textSize="@dimen/lv_group_text" />
 </FrameLayout>

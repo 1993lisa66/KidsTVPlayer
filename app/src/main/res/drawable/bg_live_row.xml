@@ -1,30 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    右侧频道行。
-    焦点行 = 琥珀实心（文字同时转深色，见 color/live_row_text）；
-    当前正在播的那一行 = 琥珀半透明，焦点移走后仍能看到上次播的是哪个台；
-    其余 = 一层薄薄的暗面，让整列行在背景上连成一条。
+    直播页频道行（PS-05 `.lv-ch`）
+
+    稿面三态：
+      常态   layer_base —— 比面板底更暗一档，整列行读起来是一条条「槽」；
+      聚焦   layer_raised + 左侧 4dp brand 竖条（竖条是 item_live_channel 里单独的 View）；
+      正在播 layer_surface —— 焦点移走后仍能看出上次看的是哪个台。
+
+    以前聚焦态是**琥珀实底**：40 多个台一路按下来整块屏幕都在闪黄，
+    而且白字压在实心琥珀上必须换成深色字，字色得跟着状态变。
+    现在底色只提亮一档、招牌靠竖条，文字可以一直是白的。
 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/accent" />
-            <corners android:radius="5dp" />
+            <solid android:color="@color/layer_raised" />
+            <corners android:radius="@dimen/radius_unified" />
         </shape>
     </item>
 
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="#2EFF9A4D" />
-            <corners android:radius="5dp" />
+            <solid android:color="@color/layer_surface" />
+            <corners android:radius="@dimen/radius_unified" />
         </shape>
     </item>
 
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#5C000000" />
-            <corners android:radius="5dp" />
+            <solid android:color="@color/layer_base" />
+            <corners android:radius="@dimen/radius_unified" />
         </shape>
     </item>
 </selector>

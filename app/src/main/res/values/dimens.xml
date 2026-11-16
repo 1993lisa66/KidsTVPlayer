@@ -1,5 +1,392 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    KidsTVPlayer · 尺寸 / 字号 / 圆角 Token（§2.1 §3.3）
+    版本：v3 —— 圆角由用户指令统一为 4dp（覆盖要求书 §3.1「圆角偏大」）
+    规则：布局中禁止再写裸 dp / sp，一律引用本文件。
+-->
 <resources>
+
+    <!-- 安全区 -->
+    <dimen name="safe_h">48dp</dimen>
+    <dimen name="safe_v">32dp</dimen>
+
+    <!-- 间距刻度 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64 -->
+    <dimen name="space_1">4dp</dimen>
+    <dimen name="space_2">8dp</dimen>
+    <dimen name="space_3">12dp</dimen>
+    <dimen name="space_4">16dp</dimen>
+    <!-- 20 不在 4 的整数刻度上，但首页稿子里标题行到卡片行就是 232+32+20=284，
+         单独给一个名字，免得布局里又出现裸 dp -->
+    <dimen name="space_5">20dp</dimen>
+    <dimen name="space_6">24dp</dimen>
+    <dimen name="space_8">32dp</dimen>
+    <dimen name="space_12">48dp</dimen>
+    <dimen name="space_16">64dp</dimen>
+
+    <!-- 圆角 v3：全套统一 4dp，禁止混用第二套 -->
+    <dimen name="radius_unified">4dp</dimen>
+    <dimen name="radius_poster">4dp</dimen>
+    <dimen name="radius_card">4dp</dimen>
+    <dimen name="radius_row">4dp</dimen>
+    <dimen name="radius_key">4dp</dimen>
+    <dimen name="radius_dialog">4dp</dimen>
+    <!-- 描边内圈：外圈 4 减去描边 2，两层圆角才同心 -->
+    <dimen name="radius_chip_inner">2dp</dimen>
+    <dimen name="radius_pill">4dp</dimen>
+    <dimen name="radius_chip">4dp</dimen>
+    <dimen name="radius_badge">4dp</dimen>
+    <dimen name="radius_focus">2dp</dimen>   <!-- 焦点外描边宽度，非圆角 -->
+
+    <!-- 内容内边距：容器四边都留白，文字不贴边、不被裁切 -->
+    <dimen name="pad_card">16dp</dimen>
+    <dimen name="pad_row">24dp</dimen>
+    <dimen name="pad_panel">32dp</dimen>
+    <dimen name="pad_badge">8dp</dimen>
+
+    <!-- 焦点元素最小尺寸：按钮几何按用户要求统一放大到原来的 1.3 倍 -->
+    <dimen name="focus_min_h">73dp</dimen>
+    <dimen name="focus_min_w">125dp</dimen>
+    <dimen name="pill_h">57dp</dimen>
+    <dimen name="chip_h">52dp</dimen>
+    <dimen name="key_w">125dp</dimen>
+    <dimen name="key_h">78dp</dimen>
+
+    <!--
+        按钮统一为原稿的 1.3 倍：h 57 / min-width 182 / 左右 34 / 23sp。
+        三个变体只有配色不同，几何一致 —— primary 琥珀实底、ghost 用 layer-raised。
+    -->
+    <dimen name="btn_h">57dp</dimen>
+    <dimen name="btn_min_w">182dp</dimen>
+    <dimen name="btn_min_w_dialog">156dp</dimen>
+    <dimen name="btn_min_w_hero">208dp</dimen>
+    <dimen name="btn_pad_h">34dp</dimen>
+    <dimen name="btn_gap">13dp</dimen>
+
+    <!-- 全应用字号统一为原稿的 1.3 倍，四舍五入到整数 sp -->
+    <dimen name="text_display">62sp</dimen>
+    <dimen name="text_title">42sp</dimen>
+    <dimen name="text_section">31sp</dimen>
+    <dimen name="text_key">31sp</dimen>
+    <dimen name="text_body_l">23sp</dimen>
+    <dimen name="text_body">21sp</dimen>
+    <dimen name="text_caption">18sp</dimen>
+    <dimen name="text_group">16sp</dimen>    <!-- 组标题，宽字距 0.12em -->
+
+    <!-- 图标三档 -->
+    <dimen name="icon_s">20dp</dimen>
+    <dimen name="icon_m">24dp</dimen>
+    <dimen name="icon_l">32dp</dimen>
+
+    <!-- 1dp 描边（分隔线 / 未聚焦边框） -->
+    <dimen name="hairline">1dp</dimen>
+
+    <!-- 焦点描边 / 光晕 -->
+    <dimen name="focus_stroke">2dp</dimen>
+    <dimen name="focus_glow">8dp</dimen>
+
+    <!-- 动效上限 -->
+    <integer name="motion_focus">120</integer>
+    <integer name="motion_page">240</integer>
+    <integer name="motion_max">400</integer>
+
+    <!-- 布局定位（顶栏高度 / 内容上沿 / 底部提示带） -->
+    <dimen name="header_h">96dp</dimen>
+    <dimen name="content_top">104dp</dimen>
+    <dimen name="hint_zone">88dp</dimen>
+
+    <!-- 品牌区 / 内容上沿 / 数字键 / 大图标 -->
+    <dimen name="logo_mark_size">48dp</dimen>
+    <dimen name="home_content_top">232dp</dimen>
+    <dimen name="num_key">114dp</dimen>
+    <dimen name="icon_xl">88dp</dimen>
+
+    <!--
+        播放器 OSD（PS-04）
+        数值就是设计稿画布上的像素（screen-player.html：pl-top 56、pl-ctl 172 / padding 22·32、
+        pl-key 56、bottom 64）。density 基准已由 BaseActivity 折成 1dp = 1px，不要再手工折半。
+    -->
+    <dimen name="player_top_h">73dp</dimen>
+    <dimen name="player_bar_pad_v">22dp</dimen>
+    <dimen name="player_bar_pad_h">32dp</dimen>
+    <dimen name="player_key_h">73dp</dimen>
+    <dimen name="player_key_pad">26dp</dimen>
+    <dimen name="player_key_min">73dp</dimen>
+    <!-- 播放控制键同步放大 1.3 倍，主键最小宽 198 -->
+    <dimen name="player_key_primary_min">198dp</dimen>
+    <dimen name="progress_h">8dp</dimen>
+    <dimen name="player_bar_bottom">64dp</dimen>
+    <!-- 顶栏：稿面 .pl-top gap 20、片名 26/700、副标题 16、时钟 20 -->
+    <dimen name="player_top_gap">20dp</dimen>
+    <dimen name="player_title_size">34sp</dimen>
+    <dimen name="player_clock_size">26sp</dimen>
+    <!-- 控制条内部节奏：时间行 → 进度条 12、进度条 → 按键行 24 -->
+    <dimen name="player_time_gap">12dp</dimen>
+    <dimen name="player_actions_top">24dp</dimen>
+    <!-- 瞬时提示浮在控制条上方 -->
+    <dimen name="player_osd_bottom">236dp</dimen>
+
+    <!-- 网盘卡片缩略图高度（4 列时约 2.3:1，兼顾与信息区配比） -->
+    <dimen name="thumb_h">112dp</dimen>
+
+    <!--
+        设置行（稿面 .setrow）：72 高、左右 26、底色 layer-base 只靠 1dp 描边成形；
+        标签 18 / 值 20·600·白、右箭头 22。
+    -->
+    <dimen name="row_h">72dp</dimen>
+    <dimen name="row_pad_h">26dp</dimen>
+    <dimen name="row_label_size">23sp</dimen>
+    <dimen name="row_value_size">26sp</dimen>
+    <dimen name="row_chev_size">29sp</dimen>
+
+    <!--
+        休息遮罩面板（PS-08）
+        稿面 880×460、内边距 48/64、Logo 48（screen-rest.html .rs-panel），
+        1dp = 1px 后直接照抄，不再折算。
+    -->
+    <dimen name="rest_panel_w">880dp</dimen>
+    <dimen name="rest_panel_min_h">460dp</dimen>
+    <dimen name="rest_panel_pad_v">48dp</dimen>
+    <dimen name="rest_panel_pad_h">64dp</dimen>
+    <dimen name="rest_logo">48dp</dimen>
+
+    <!-- 休息遮罩文案节奏（screen-rest.html .rs-panel：big 48/28、msg 22/22、sub 16/14、按钮 42） -->
+    <dimen name="rest_big">62sp</dimen>
+    <dimen name="rest_big_top">28dp</dimen>
+    <dimen name="rest_msg">29sp</dimen>
+    <dimen name="rest_msg_top">22dp</dimen>
+    <dimen name="rest_sub_top">14dp</dimen>
+    <dimen name="rest_btn_top">42dp</dimen>
+
+    <!-- 熄屏等待屏（PS-10）：时间 76、左下 96（screen-screensaver.html .ss-time / .ss-clock） -->
+    <dimen name="saver_clock">99sp</dimen>
+    <dimen name="saver_clock_pad">96dp</dimen>
+    <!-- 时间块内部文字同步放大 1.3 倍 -->
+    <dimen name="saver_date_size">26sp</dimen>
+    <dimen name="saver_date_top">18dp</dimen>
+    <dimen name="saver_hint_top">28dp</dimen>
+    <dimen name="saver_brand_top">64dp</dimen>
+
+    <!-- 兼容：旧代码里这两个名字还在用，值对齐间距刻度 -->
     <dimen name="card_spacing">12dp</dimen>
     <dimen name="list_gap">10dp</dimen>
+
+    <!--
+        ===== 首页（PS-01）=====
+        设计稿 design/boards/screen-home.html 是 1920×1080 画布，1dp = 1px 出图，
+        所以这里的数值就是画布上的像素数，一行一行对着稿子量出来的。
+    -->
+    <!-- 顶栏：安全区 32 + 品牌行 96 + 间距 32 + 芯片行 = 顶栏底 244 -->
+    <dimen name="home_brand_row_h">96dp</dimen>
+    <!--
+        芯片本体 68，行容器给到 84：聚焦时 FocusFx 放大 1.04（+1.4px）叠加 8dp 光晕，
+        行容器高度刚好等于芯片高度时上下两条描边会被裁掉，真机上只剩左右两竖边。
+    -->
+    <dimen name="home_chip_h">68dp</dimen>
+    <dimen name="home_chip_row_h">84dp</dimen>
+    <dimen name="home_header_h">212dp</dimen>
+    <dimen name="header_action_h">73dp</dimen>
+    <dimen name="header_action_min_w">172dp</dimen>
+    <dimen name="header_action_pad_h">29dp</dimen>
+    <dimen name="text_header_action">24sp</dimen>
+    <dimen name="brand_wordmark_gap">18dp</dimen>
+
+    <!-- 内容：标题行 232、续播行 284（180 高）、推荐标题 508、海报行 560（420 高） -->
+    <dimen name="home_title_row_h">42dp</dimen>
+    <dimen name="home_sec1_top">232dp</dimen>
+    <dimen name="home_rail1_top">284dp</dimen>
+    <dimen name="home_card_w">320dp</dimen>
+    <dimen name="home_card_h">180dp</dimen>
+    <!-- 横向轨道的上下留白：聚焦放大 1.04 后卡片会溢出 8.4px，
+         轨道不留出这段余量的话，超出的部分（连同最外 2px 的金色描边）会被裁掉，
+         真机上就只剩左右两竖边。留 12 给足，卡片视觉位置不变（marginTop 同步减 12）。 -->
+    <dimen name="home_rail_pad_v">12dp</dimen>
+    <dimen name="home_rail1_h">204dp</dimen>
+    <dimen name="home_rail2_h">444dp</dimen>
+    <dimen name="home_rail2_top">560dp</dimen>
+    <!-- 海报卡 2:3 → 280×420：7 张 220×330 会在底部空出 190px，
+         放大到 6 张满宽（6×280 + 5×24 = 1800）之后末排压到 980，整页贴满屏高 -->
+    <dimen name="home_poster_w">280dp</dimen>
+    <dimen name="home_poster_h">420dp</dimen>
+    <dimen name="home_rail_gap">24dp</dimen>
+    <!--
+        分类页（点「动画」这类分类之后）改成 7 列 × 两行的海报墙，纵向滚动。
+        单行横滚时一屏 6 张、要按十几次右键才能翻完；两行网格一屏 14 张，
+        上下各按一次就能看完一屏，遥控器舒服得多。
+
+        标题行整行收起后，网格从 220 起铺满到底：860 - 上下内边距 48 - 行距 24 = 788，
+        两行各 394，取 392 留余量。宽度由 7 列均分 ≈ 237，比例约 1:1.65。
+    -->
+    <dimen name="home_grid_card_h">384dp</dimen>
+    <dimen name="home_grid_gap">24dp</dimen>
+    <!-- 分类页没有分区标题行，网格与分类芯片之间靠这段间距断开 -->
+    <dimen name="home_grid_top_gap">24dp</dimen>
+    <!-- 网格顶部渐隐高度：盖住滚动后残留的半截卡片，约一行标题的高度 -->
+    <dimen name="home_grid_fade_h">56dp</dimen>
+    <!-- 网格底部内边距：滚到最后一屏时卡片停在底部安全区上沿，不贴屏幕边 -->
+    <dimen name="home_grid_pad_bottom">36dp</dimen>
+    <!-- 续播轨道为了给放大留白，上下各多吃 12，这里从 44 收到 32，
+         推荐标题才能仍然落在稿面的 508 -->
+    <dimen name="home_sec_gap">32dp</dimen>
+    <dimen name="home_footer_bottom">38dp</dimen>
+
+    <!-- 卡片内部：角标 12/12 + 5×12 内边距，进度条 16/10 高 5，标题距底 30 -->
+    <dimen name="badge_pad_h">12dp</dimen>
+    <dimen name="badge_pad_v">5dp</dimen>
+    <dimen name="text_badge">17sp</dimen>
+
+    <!-- ===== 合集详情页（PS-09 · screen-collection.html）===== -->
+    <!-- 顶栏：返回 48/40 56²，面包屑 124/48 18sp，收藏按钮 right48/top40 -->
+    <dimen name="ep_back_top">40dp</dimen>
+    <dimen name="ep_crumb_left">124dp</dimen>
+    <dimen name="ep_crumb_top">48dp</dimen>
+    <dimen name="text_crumb">23sp</dimen>
+    <!-- hero：48/112，1824×450；竖版海报 300×450；信息从 348 起 -->
+    <dimen name="ep_hero_top">112dp</dimen>
+    <dimen name="ep_hero_h">450dp</dimen>
+    <dimen name="ep_poster_w">300dp</dimen>
+    <dimen name="ep_poster_h">450dp</dimen>
+    <dimen name="ep_info_left">348dp</dimen>
+    <!-- 标签胶囊：32 高 / 左右 16 / 14sp / 间距 12 -->
+    <dimen name="ep_tag_h">42dp</dimen>
+    <dimen name="ep_tag_pad_h">21dp</dimen>
+    <dimen name="ep_tag_gap">12dp</dimen>
+    <!-- 标题 48/700；元信息行 上距 14；简介 上距 20、18sp/1.7 -->
+    <dimen name="ep_title_top">14dp</dimen>
+    <dimen name="ep_meta_top">14dp</dimen>
+    <!-- 名称 → 集数 → 标签：标签行跟元信息行都是 42 高的胶囊行，留 10 就够分开 -->
+    <dimen name="ep_tags_top">10dp</dimen>
+    <dimen name="ep_overview_label_top">16dp</dimen>
+    <dimen name="ep_desc_top">8dp</dimen>
+    <dimen name="ep_desc_lh">1.7</dimen>
+    <!-- 进度：上距 22、条 640×8、上距 12 -->
+    <dimen name="ep_prog_top">22dp</dimen>
+    <dimen name="ep_prog_w">640dp</dimen>
+    <dimen name="ep_prog_gap">12dp</dimen>
+    <!--
+        内容区从 570 起：季标签行 68 高（芯片 52 居中，上下各留 8 给光晕），
+        选集标题行 52 高，之后是网格；行间距统一 8。
+        先季、后选集：季是「在哪一部剧的哪一季」，选集是「这一季有哪些集」，
+        层级从大到小，所以季标签单独占一行压在选集上方。
+    -->
+    <dimen name="ep_season_top">570dp</dimen>
+    <dimen name="ep_season_row_h">68dp</dimen>
+    <dimen name="ep_season_chip_h">52dp</dimen>
+    <dimen name="ep_section_h">52dp</dimen>
+    <dimen name="ep_card_w">272dp</dimen>
+    <dimen name="ep_card_h">153dp</dimen>
+    <dimen name="ep_gap">24dp</dimen>
+    <!-- 选集网格的裁剪余量：RecyclerView 边界外扩 8dp、内容内补 8dp，
+         卡片位置不变，聚焦放大 1.04 后的金框不再被裁 -->
+    <dimen name="ep_grid_bleed">-8dp</dimen>
+    <dimen name="ep_grid_pad">8dp</dimen>
+    <!-- 剧集卡内部：标题 26/14/12 16sp、角标 10/10 4×10 13sp、进度条 14/底 8 高 4 -->
+    <dimen name="ep_cap_pad_h">14dp</dimen>
+    <dimen name="ep_cap_pad_top">26dp</dimen>
+    <dimen name="ep_cap_pad_bottom">12dp</dimen>
+    <dimen name="ep_badge_inset">10dp</dimen>
+    <dimen name="ep_badge_pad_h">10dp</dimen>
+    <dimen name="ep_badge_pad_v">4dp</dimen>
+    <dimen name="ep_bar_inset">14dp</dimen>
+    <dimen name="ep_bar_bottom">8dp</dimen>
+    <dimen name="ep_bar_h">4dp</dimen>
+
+    <!-- ===== 家长设置页（PS-02 · screen-parent.html）===== -->
+    <dimen name="pg_back_top">40dp</dimen>
+    <dimen name="pg_title_left">100dp</dimen>
+    <dimen name="pg_title_top">44dp</dimen>
+    <!-- 左列 48 起，宽 852；右列 944 起，宽 928 -->
+    <dimen name="pg_left_w">852dp</dimen>
+    <dimen name="pg_right_left">944dp</dimen>
+    <dimen name="pg_right_w">928dp</dimen>
+    <!-- 统计卡：152 起，852×156，内边距 26/32 -->
+    <dimen name="pg_stat_top">152dp</dimen>
+    <dimen name="pg_stat_h">156dp</dimen>
+    <dimen name="pg_stat_pad_v">16dp</dimen>
+    <dimen name="pg_stat_pad_h">32dp</dimen>
+    <!-- 设置行 72 高、间隔 12 -->
+    <dimen name="pg_row_h">72dp</dimen>
+    <dimen name="pg_row_gap">12dp</dimen>
+    <!-- 功能行 72 高、间隔 8；右侧按钮 132×44 -->
+    <dimen name="pg_fn_h">72dp</dimen>
+    <dimen name="pg_fn_gap">8dp</dimen>
+    <dimen name="pg_fn_pad_start">26dp</dimen>
+    <dimen name="pg_fn_pad_end">18dp</dimen>
+    <dimen name="pg_fn_btn_w">172dp</dimen>
+    <dimen name="pg_fn_btn_h">57dp</dimen>
+    <!-- 地址卡：732 起，852×200，内边距 28/32 -->
+    <dimen name="pg_card_top">732dp</dimen>
+    <dimen name="pg_card_h">200dp</dimen>
+    <dimen name="pg_card_pad_v">28dp</dimen>
+    <dimen name="pg_card_pad_h">32dp</dimen>
+    <!--
+        ===== 播放历史（PS-07 · screen-history.html）=====
+        稿面是「时间分组 + 横向整行」的列表，不是海报网格：
+          顶栏 32 起 56 高（返回 56² · 标题 26 · 右上清空）
+          分组 124 起；行 84 高、间隔 10、内边距 0/24；缩略图 140×68
+          进度列 460（14sp 文案 + 6 条）；时间 16sp；删除键 56²
+        字号同样按全应用 ×1.3 的规则换算：26→34、20→26、16→21、14→18。
+    -->
+    <dimen name="hi_row_h">84dp</dimen>
+    <dimen name="hi_row_gap">10dp</dimen>
+    <dimen name="hi_row_pad_h">24dp</dimen>
+    <dimen name="hi_gap">24dp</dimen>
+    <dimen name="hi_thumb_w">140dp</dimen>
+    <dimen name="hi_thumb_h">68dp</dimen>
+    <dimen name="hi_title_w">420dp</dimen>
+    <dimen name="hi_prog_w">460dp</dimen>
+    <dimen name="hi_prog_bar_h">6dp</dimen>
+    <dimen name="hi_prog_bar_top">10dp</dimen>
+    <dimen name="hi_del_size">56dp</dimen>
+    <dimen name="hi_del_pad">16dp</dimen>
+    <dimen name="hi_group_top">22dp</dimen>
+    <dimen name="hi_group_bottom">10dp</dimen>
+    <dimen name="text_history_title">34sp</dimen>
+    <dimen name="text_history_row">26sp</dimen>
+
+    <dimen name="hcard_cap_pad_h">16dp</dimen>
+    <dimen name="hcard_cap_pad_bottom">30dp</dimen>
+    <dimen name="hcard_bar_h">5dp</dimen>
+    <dimen name="hcard_bar_bottom">10dp</dimen>
+    <dimen name="hcard_scrim_h">96dp</dimen>
+    <dimen name="poster_cap_pad_top">40dp</dimen>
+    <dimen name="poster_cap_pad_bottom">18dp</dimen>
+
+    <!--
+        ===== 直播页（PS-05 · screen-live.html）=====
+        稿面：频道面板 x=48 / y=112 / bottom=32、w=360，内边距 20·16、纵向 gap 12；
+              分组胶囊 40 高 / 左右 12 / 字 13；频道行 92 高 / 内边距 0·16·0·22 /
+              gap 14 / 序号列 30 / 序号字 14 / 台名 18；右下信息卡 w=520、内边距 24·28。
+        字号按全应用 ×1.3 的规则换算：26→34、20→26、18→23、16→21、14→18、13→17。
+    -->
+    <dimen name="lv_panel_left">48dp</dimen>
+    <dimen name="lv_panel_top">112dp</dimen>
+    <dimen name="lv_panel_bottom">32dp</dimen>
+    <dimen name="lv_panel_w">360dp</dimen>
+    <dimen name="lv_panel_pad_v">20dp</dimen>
+    <dimen name="lv_panel_pad_h">16dp</dimen>
+    <dimen name="lv_panel_gap">12dp</dimen>
+    <!-- 分组胶囊 -->
+    <dimen name="lv_group_h">40dp</dimen>
+    <dimen name="lv_group_pad_h">12dp</dimen>
+    <dimen name="lv_group_gap">8dp</dimen>
+    <dimen name="lv_group_text">17sp</dimen>
+    <!-- 频道行：序号列 30 + gap 14 = 44，台标位复用这一列，有没有台标都不跳 -->
+    <dimen name="lv_row_h">92dp</dimen>
+    <dimen name="lv_row_gap">12dp</dimen>
+    <dimen name="lv_row_pad_start">22dp</dimen>
+    <dimen name="lv_row_pad_end">16dp</dimen>
+    <dimen name="lv_no_w">30dp</dimen>
+    <dimen name="lv_no_slot_w">44dp</dimen>
+    <dimen name="lv_ind_w">4dp</dimen>
+    <dimen name="lv_ind_inset">10dp</dimen>
+    <dimen name="lv_heart">22dp</dimen>
+    <!-- 顶栏与信息卡 -->
+    <dimen name="lv_title">34sp</dimen>
+    <dimen name="lv_clock">26sp</dimen>
+    <dimen name="lv_info_w">520dp</dimen>
+    <dimen name="lv_info_right">48dp</dimen>
+    <dimen name="lv_info_bottom">48dp</dimen>
+    <dimen name="lv_info_pad_v">24dp</dimen>
+    <dimen name="lv_info_pad_h">28dp</dimen>
+    <dimen name="lv_info_gap">10dp</dimen>
 </resources>
