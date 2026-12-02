@@ -32,6 +32,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -184,6 +185,11 @@ class LanServer(
             "/api/category" -> respondJson(socket, 200, saveCategory(request.form))
             "/api/file/roots" -> respondJson(socket, 200, files.rootsJson())
             "/api/file/list" -> respondJson(socket, 200, files.list(request.query["path"]))
+            "/api/file/download" -> {
+                // 大文件（几个 GB 的电影）走流式下载，客户端中断是常态，不要当异常刷日志
+                socket.soTimeout = UPLOAD_TIMEOUT_MS
+                respondFile(socket, files.downloadable(request.query["path"]), request.headers["range"])
+            }
             "/api/file/mkdir" -> respondJson(socket, 200, files.mkdir(request.form["dir"], request.form["name"]))
             "/api/file/mkdirs" -> respondJson(socket, 200, files.mkdirs(request.form["dir"], request.form["rel"]))
             "/api/file/rename" -> respondJson(socket, 200, files.rename(request.form["path"], request.form["name"]))
@@ -714,12 +720,90 @@ class LanServer(
         out.flush()
     }
 
+    /**
+     * 流式下载：支持 `Range: bytes=start-end` / `bytes=-suffix`，方便浏览器断点续传。
+     * 不把整个文件读进内存——这台电视只有 1.5GB，一部 4K 片子就够它 OOM。
+     */
+    private fun respondFile(socket: Socket, file: File?, rangeHeader: String?) {
+        if (file == null) {
+            respond(socket, 404, "text/plain; charset=utf-8", "文件不存在或不在允许范围内")
+            return
+        }
+        val total = file.length()
+        var start = 0L
+        var end = total - 1L
+        var status = 200
+        val spec = rangeHeader?.takeIf { it.startsWith("bytes=", ignoreCase = true) }
+            ?.substringAfter('=')?.trim()
+        if (!spec.isNullOrBlank() && total > 0) {
+            val parts = spec.split('-', limit = 2)
+            val first = parts[0].toLongOrNull()
+            val second = parts.getOrNull(1)?.toLongOrNull()
+            if (first != null && first in 0 until total) {
+                start = first
+                end = second?.coerceAtMost(total - 1)?.coerceAtLeast(start) ?: (total - 1)
+                status = 206
+            } else if (first == null && second != null && second > 0) {
+                start = maxOf(0L, total - second)
+                status = 206
+            }
+        }
+        if (start >= total) {
+            respond(socket, 416, "text/plain; charset=utf-8", "invalid range")
+            return
+        }
+        val length = end - start + 1
+
+        // 中文文件名走 RFC 5987 filename*，ASCII 兜底给 filename，避免浏览器存成乱码
+        val ascii = file.name.map { if (it.code in 32..126 && it != '"' && it != '\\') it else '_' }
+            .joinToString("")
+        val encoded = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
+        val header = buildString {
+            append("HTTP/1.1 $status ${statusText(status)}\r\n")
+            append("Content-Type: application/octet-stream\r\n")
+            append("Content-Length: $length\r\n")
+            append("Content-Disposition: attachment; filename=\"$ascii\"; filename*=UTF-8''$encoded\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n")
+            if (status == 206) append("Content-Range: bytes $start-$end/$total\r\n")
+            append("\r\n")
+        }.toByteArray(Charsets.UTF_8)
+
+        try {
+            val out = socket.getOutputStream()
+            out.write(header)
+            file.inputStream().use { input ->
+                var skipped = 0L
+                while (skipped < start) {
+                    val n = input.skip(start - skipped)
+                    if (n > 0) skipped += n else if (input.read() == -1) break else skipped++
+                }
+                val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+                var remaining = length
+                while (remaining > 0) {
+                    val want = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = input.read(buffer, 0, want)
+                    if (read <= 0) break
+                    out.write(buffer, 0, read)
+                    remaining -= read
+                }
+                out.flush()
+            }
+        } catch (t: Throwable) {
+            // 浏览器取消下载会直接断 socket，这里只记一行，不往上层抛
+            Log.d(TAG, "下载中断 ${file.name}：${t.message}")
+        }
+    }
+
     private fun statusText(status: Int): String = when (status) {
         200 -> "OK"
         204 -> "No Content"
+        206 -> "Partial Content"
         400 -> "Bad Request"
         401 -> "Unauthorized"
         404 -> "Not Found"
+        416 -> "Range Not Satisfiable"
         else -> "OK"
     }
 
@@ -828,6 +912,7 @@ class LanServer(
         private const val UPLOAD_TIMEOUT_MS = 300_000
         private const val MAX_BODY = 64 * 1024
         private const val MAX_LINE = 8 * 1024
+        private const val DOWNLOAD_BUFFER_SIZE = 256 * 1024
         private val PORT_RANGE = 8900..8906
 
         private const val CONSOLE_FALLBACK = "<!doctype html><meta charset=utf-8><h1>控制台资源缺失</h1>"

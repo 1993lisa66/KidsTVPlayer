@@ -165,6 +165,15 @@ class FileManager(
             .put("entries", array)
     }
 
+    /**
+     * 下载入口：和浏览共用同一套沙箱校验，只允许读普通文件。
+     * 目录 / 越界路径 / 不可读文件一律拒绝，避免浏览器直接拉走应用私有数据。
+     */
+    fun downloadable(path: String?): File? {
+        val file = resolve(path) ?: return null
+        return if (file.isFile && file.canRead()) file else null
+    }
+
     // ------------------------------------------------------------------
     // 写
     // ------------------------------------------------------------------
