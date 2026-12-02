@@ -283,10 +283,6 @@
     <div class="muted" style="margin-top:10px">
       封面会从每个合集文件夹里读取 poster.jpg / 同名 -thumb.jpg，缺的用视频截帧生成并回写文件夹；重置今日计时会把"今日已看"和"本轮已看"都清零，并解除当前的休息锁定。
     </div>
-    <div class="actions">
-      <button class="ghost" onclick="newCode()">重新生成访问码</button>
-      <button class="ghost" onclick="logout()">退出</button>
-    </div>
   </div>
 
   <div class="muted" style="text-align:center;margin-top:18px">
@@ -805,16 +801,14 @@ function startPolling() {
 }
 
 (async function boot() {
-  if (!CODE) { showLogin(); return; }
   try {
     DATA = await api('/api/state');
-    hideLogin();
     render(DATA);
     startPolling();
     syncFileLink();
     loadStorageSummary();
   } catch (e) {
-    showLogin();
+    toast('连接失败，请检查电视是否开机', true);
   }
 })();
 </script>

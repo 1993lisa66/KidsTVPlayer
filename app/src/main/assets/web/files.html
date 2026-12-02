@@ -515,17 +515,9 @@ const classOf = (e) => e.dir ? 'dir' : e.video ? 'video' : e.image ? 'image' : '
 
 (async function boot() {
   const q = new URLSearchParams(location.search);
-  const fromUrl = q.get('code');
   const prefer = q.get('path') || '';
-  if (fromUrl) {
-    S.code = fromUrl;
-    localStorage.setItem(CODE_KEY, fromUrl);
-  } else {
-    S.code = localStorage.getItem(CODE_KEY) || '';
-  }
-  // 访问码和完整路径都不留在地址栏里（history 里也一样），只留 ?path=
+  // 路径留在地址栏里，访问码不再需要
   history.replaceState(null, '', location.pathname + (prefer ? '?path=' + encodeURIComponent(prefer) : ''));
-  if (!S.code) { gate('请输入电视「家长设置」页显示的 6 位访问码'); return; }
   await start(prefer);
 })();
 

@@ -155,13 +155,7 @@ class LanServer(
             return
         }
 
-        // 访问码鉴权：局域网上任何设备都能扫到这台电视，不能让小孩随手改设置
-        val expected = runBlocking { settings.lanCode() }
-        val supplied = request.headers["x-code"] ?: request.query["code"]
-        if (supplied != expected) {
-            respondJson(socket, 401, JSONObject().put("error", "code"))
-            return
-        }
+        // 访问码鉴权已移除：局域网内直接打开控制台即可访问全部 API
 
         when (path) {
             "/api/state" -> respondJson(socket, 200, buildState())
