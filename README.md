@@ -6,6 +6,17 @@
 
 **[下载 APK](https://github.com/1993lisa66/KidsTVPlayer/releases/latest)**
 
+## 界面
+
+| | |
+|:--:|:--:|
+| ![首页](screenshots/01-home.jpg)<br>**首页** 继续观看 + 为你推荐 | ![合集](screenshots/02-collection.jpg)<br>**合集** 简介、播放/收藏合集、选集网格 |
+| ![合集-有进度](screenshots/02b-collection-progress.jpg)<br>**合集（有进度）** 继续播放 + 从头播放 + 收藏合集 | ![播放](screenshots/03-player.jpg)<br>**播放** 顶部标题常驻，OK 暂停出控制条 |
+| ![直播](screenshots/04-live.jpg)<br>**直播** 分组 + 频道列表 + 实时预览 | ![直播全屏](screenshots/05-live-fullscreen.jpg)<br>**直播全屏** CCTV1 播放画面 |
+| ![频道浮层](screenshots/05b-live-overlay.jpg)<br>**频道浮层** 全屏下 OK 呼出，↑↓ 换台 | ![历史](screenshots/06-history.jpg)<br>**历史** 最近 7 天的播放记录 |
+| ![家长 PIN](screenshots/08a-pin.jpg)<br>**家长 PIN** 3×4 屏幕数字键盘 | ![家长设置](screenshots/08-parent-settings.jpg)<br>**家长设置** 左右键调档位，含网页端地址 |
+| ![休息插画](screenshots/09-rest.jpg)<br>**休息插画** 长按 OK 出题解锁 | |
+
 ## 功能
 
 - **本地片库** —— 插 U 盘自动扫描，`分类 / 合集 / 视频` 两层目录直接变成分类条和海报墙；目录里的 `poster.jpg` 就是封面，没有则截帧或走 TMDB。
