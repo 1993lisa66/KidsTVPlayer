@@ -33,6 +33,7 @@ import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.live.LiveChannel
 import com.kidstv.player.data.live.LiveQueue
+import com.kidstv.player.data.live.LiveSourceProbe
 import com.kidstv.player.data.live.M3uParser
 import com.kidstv.player.databinding.ActivityLiveBinding
 import com.kidstv.player.web.LanServer
@@ -168,6 +169,17 @@ class LiveActivity : BaseActivity() {
      * 进全屏时把它当首选源交出去：这一路已经在本地跑通过，播放页不必再探一遍。
      */
     private var previewUrl: String? = null
+
+    /**
+     * 本台实测过「哪一路最清楚」。
+     *
+     * 订阅里的 1080P 只是名字，实际主播放列表里可能只有 720P；探一次把实测最高的
+     * 那一路记下来，这一台下次再被选中就直接从它开始，不用又从订阅第一条试。
+     */
+    private val bestSources = HashMap<String, String>()
+
+    /** 正在为哪一台探最好的一路：连按扫台时别为每个台都发一轮探测 */
+    private var probingKey: String? = null
 
     /** 数字键跳台：边按边攒，停手 1.2 秒再跳 */
     private var jumpInput = ""
@@ -513,6 +525,11 @@ class LiveActivity : BaseActivity() {
         val hadFrame = previewReady
         previewKey = channel.key
         previewSourceIndex = 0
+        // 这一台之前实测过哪一路最清楚：直接从它开始，别每次又退回订阅第一条
+        bestSources[channel.key]?.let { remembered ->
+            val index = sourcesFor(channel).indexOf(remembered)
+            if (index > 0) previewSourceIndex = index
+        }
         previewReady = false
         staleFrame = hadFrame
         previewHandler.removeCallbacks(previewWatchdog)
@@ -532,6 +549,54 @@ class LiveActivity : BaseActivity() {
         if (!hadFrame) binding.previewStatus.setText(R.string.live_preview_connecting)
 
         playPreviewSource()
+        probeBest(channel)
+    }
+
+    /**
+     * 悄悄探一下这一台哪一路最清楚。
+     *
+     * 不参与起播：预览永远先按订阅顺序直接开，画面该多快就多快。探到更好的那一路时，
+     * - 画面还没出来：直接换，用户看不到任何多余动作；
+     * - 画面已经出来：只有确实能升一档（≥1080P 且当前不是 1080P）才重连，
+     *   其余情况只把结果记下来，下次再选到这一台时直接用。
+     * 用户已经手动按 ←/→ 换了镜像就不介入 —— 那是明确的选择。
+     */
+    private fun probeBest(channel: LiveChannel) {
+        val sources = sourcesFor(channel)
+        if (sources.size <= 1) return
+        if (bestSources.containsKey(channel.key)) return
+        if (probingKey == channel.key) return
+        probingKey = channel.key
+        lifecycleScope.launch {
+            try {
+                val pick = runCatching { LiveSourceProbe.best(sources) }.getOrNull()
+                if (pick == null || pick.url.isBlank()) return@launch
+                if (isFinishing || isDestroyed) return@launch
+                if (pick.url in sources) bestSources[channel.key] = pick.url
+
+                if (previewKey != channel.key) return@launch
+                if (previewSourceIndex != 0) return@launch
+                if (pick.url == previewUrl) return@launch
+                val index = sources.indexOf(pick.url)
+                if (index <= 0) return@launch
+
+                // 已经有画面了：只有能实打实升一档才值得黑一下
+                if (previewReady && !(pick.height >= 1_080 && previewQuality != "1080P" && previewQuality != "4K")) {
+                    return@launch
+                }
+                Log.i(
+                    TAG,
+                    "预览源升级「${channel.name}」第 ${index + 1} 路 实测 ${pick.height}P（原 ${previewQuality ?: "未出画"}）"
+                )
+                previewSourceIndex = index
+                // 旧帧留着盖住重连过程，别再叠一层台标和「正在连接」
+                staleFrame = previewReady
+                previewReady = false
+                playPreviewSource()
+            } finally {
+                if (probingKey == channel.key) probingKey = null
+            }
+        }
     }
 
     private fun playPreviewSource() {

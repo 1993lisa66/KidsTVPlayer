@@ -458,6 +458,16 @@ class PlayerActivity : BaseActivity() {
         startPlayer(Uri.parse(url), positionMs)
     }
 
+    /** 日志里的画质标签：探测读到的实测高度，读不到就是「未知」 */
+    private fun qualityTag(height: Int): String = when {
+        height <= 0 -> "未知"
+        height >= 2000 -> "4K"
+        height >= 1000 -> "1080P"
+        height >= 700 -> "720P"
+        height >= 400 -> "480P"
+        else -> "${height}P"
+    }
+
     /**
      * 直播起播。
      *
@@ -485,12 +495,12 @@ class PlayerActivity : BaseActivity() {
         // 直接 prepare 就要先等一个看门狗才肯换（10 秒黑屏）
         val token = ++switchToken
         lifecycleScope.launch {
-            val best = LiveSourceProbe.firstPlayable(sources)
+            val pick = LiveSourceProbe.best(sources)
             if (token != switchToken || isFinishing || isDestroyed) return@launch
-            liveUrl = best
-            liveIndex = sources.indexOf(best).coerceAtLeast(0)
-            Log.i(TAG, "直播间起播「${liveTitle ?: ""}」url=${best.take(140)}")
-            startPlayer(Uri.parse(best), 0L)
+            liveUrl = pick.url
+            liveIndex = sources.indexOf(pick.url).coerceAtLeast(0)
+            Log.i(TAG, "直播间起播「${liveTitle ?: ""}」实测=${qualityTag(pick.height)} url=${pick.url.take(140)}")
+            startPlayer(Uri.parse(pick.url), 0L)
         }
     }
 
@@ -549,12 +559,13 @@ class PlayerActivity : BaseActivity() {
         // 备的是别的台（或者干脆没备成）：留着只会白占一份解码器和带宽
         resetPreload()
         lifecycleScope.launch {
-            val url = LiveSourceProbe.firstPlayable(sources)
+            val pick = LiveSourceProbe.best(sources)
             // 连着换了好几个台：这次的结果已经过期，别把画面抢回来
             if (token != switchToken || isFinishing || isDestroyed) return@launch
-            liveUrl = url
-            liveIndex = sources.indexOf(url).coerceAtLeast(0)
-            startPlayer(Uri.parse(url), 0L)
+            liveUrl = pick.url
+            liveIndex = sources.indexOf(pick.url).coerceAtLeast(0)
+            Log.i(TAG, "换台选中「${channel.name}」实测=${qualityTag(pick.height)} 第 ${liveIndex + 1}/${sources.size} 路")
+            startPlayer(Uri.parse(pick.url), 0L)
             scheduleWarmUp()
         }
     }
@@ -605,11 +616,11 @@ class PlayerActivity : BaseActivity() {
             // 列表里连按几下会扫过一串台：等一小会儿再探，只备最后停住的那个
             delay(PRELOAD_DEBOUNCE_MS)
             if (preKey != channel.key) return@launch
-            val url = LiveSourceProbe.firstPlayable(sources)
+            val pick = LiveSourceProbe.best(sources)
             if (isFinishing || isDestroyed) return@launch
             // 这中间用户可能已经换到别的台：备好的东西没人要，直接丢掉
             if (preKey != channel.key) return@launch
-            preparePreload(url)
+            preparePreload(pick.url)
         }
     }
 
