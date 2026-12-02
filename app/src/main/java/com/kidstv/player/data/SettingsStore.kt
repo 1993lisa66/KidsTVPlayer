@@ -169,7 +169,7 @@ class SettingsStore(private val context: Context) {
     }
 
     private fun Preferences.toLive(): LiveConfig = LiveConfig(
-        // 没填过地址时给一份等价的在线源（内置 live_lite.m3u 的完整版），
+        // 没填过地址时给一份等价的在线源（与内置 live.m3u 同一份），
         // 家长切到「订阅地址」模式就能直接用，不必自己去仓库里找链接
         url = this[LIVE_URL] ?: LiveConfig.DEFAULT_URL,
         // 默认走内置文件：电视只有 2.4G Wi-Fi，本地读一份 860KB 的 m3u 比拉 1.2MB 稳得多。

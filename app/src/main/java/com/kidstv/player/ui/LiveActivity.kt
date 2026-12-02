@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.core.view.doOnLayout
 import androidx.core.view.isInvisible
@@ -161,17 +162,36 @@ class LiveActivity : BaseActivity() {
     /** 当前预览流实测画质（1080P / 720P …），没有结果时为 null */
     private var previewQuality: String? = null
 
+    /**
+     * 预览当前真的在播的那一路地址。
+     *
+     * 进全屏时把它当首选源交出去：这一路已经在本地跑通过，播放页不必再探一遍。
+     */
+    private var previewUrl: String? = null
+
+    /** 数字键跳台：边按边攒，停手 1.2 秒再跳 */
+    private var jumpInput = ""
+
+    /**
+     * 当前画面是上一台的最后一帧（换台途中保留着）。
+     *
+     * 有旧帧时不再往画面中央盖台标和「正在连接」：本来就没黑，再叠一层字
+     * 反而像卡住了。台名在右下信息卡上已经写着。
+     */
+    private var staleFrame = false
+
     private val previewListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_READY -> {
                     previewReady = true
+                    staleFrame = false
                     previewHandler.removeCallbacks(previewWatchdog)
                     binding.previewStatus.isVisible = false
                     binding.previewLogo.isVisible = false
                 }
 
-                Player.STATE_BUFFERING -> if (!previewReady) {
+                Player.STATE_BUFFERING -> if (!previewReady && !staleFrame) {
                     binding.previewStatus.isVisible = true
                     binding.previewStatus.setText(R.string.live_preview_connecting)
                 }
@@ -490,9 +510,11 @@ class LiveActivity : BaseActivity() {
         // 同一个台已经在放，不重来一遍（重来会黑一下）
         if (!force && channel.key == previewKey && preview != null && previewReady) return
 
+        val hadFrame = previewReady
         previewKey = channel.key
         previewSourceIndex = 0
         previewReady = false
+        staleFrame = hadFrame
         previewHandler.removeCallbacks(previewWatchdog)
 
         // 信息卡：台名 + 「第 N / M 台 · 分组」。稿面这一格是 EPG 时段与简介，
@@ -503,10 +525,11 @@ class LiveActivity : BaseActivity() {
         binding.infoCard.isVisible = true
         bindPreviewLogo(channel)
 
-        // 台标一直在，画面出来才藏：起播这一两秒先给个看着像样的东西
-        binding.previewLogo.isVisible = true
-        binding.previewStatus.isVisible = true
-        binding.previewStatus.setText(R.string.live_preview_connecting)
+        // 冷起播（还没有任何画面）才给台标占位；换台时旧帧还在，
+        // 这时候盖台标 + “正在连接” 等于在画面中间贴两块补丁
+        binding.previewLogo.isVisible = !hadFrame
+        binding.previewStatus.isVisible = !hadFrame
+        if (!hadFrame) binding.previewStatus.setText(R.string.live_preview_connecting)
 
         playPreviewSource()
     }
@@ -518,6 +541,7 @@ class LiveActivity : BaseActivity() {
             showPreviewFailed()
             return
         }
+        previewUrl = url
 
         val engine = ensurePreview()
         previewHandler.removeCallbacks(previewWatchdog)
@@ -720,6 +744,46 @@ class LiveActivity : BaseActivity() {
         binding.rail.post { manager.findViewByPosition(position)?.requestFocus() }
     }
 
+    // ---------- 数字键跳台 ----------
+
+    private val jumpCommit = Runnable { commitJump() }
+
+    /**
+     * 数字键跳台。
+     *
+     * 用的是列表里显示的全局序号（合并镜像后的顺序）：几百个台靠上下键滚过去，
+     * 想回第 12 台就要按几十下，数字直达是遥控器上最省事的一条路。
+     */
+    private fun pushJumpDigit(digit: Int) {
+        // 台号从 1 开始，头一位 0 没有意义；满三位再按就从这一位重新开始
+        if (jumpInput.isEmpty() && digit == 0) return
+        if (jumpInput.length >= 3) jumpInput = ""
+        jumpInput += digit.toString()
+
+        previewHandler.removeCallbacks(jumpCommit)
+        binding.previewStatus.isVisible = true
+        binding.previewStatus.text = getString(R.string.live_jump_input, jumpInput)
+        previewHandler.postDelayed(jumpCommit, JUMP_IDLE_MS)
+    }
+
+    private fun commitJump() {
+        val raw = jumpInput
+        jumpInput = ""
+        val number = raw.toIntOrNull() ?: return
+        val channel = allChannels.getOrNull(number - 1)
+        if (channel == null) {
+            Toast.makeText(this, getString(R.string.live_jump_none, raw), Toast.LENGTH_SHORT).show()
+            if (!previewReady) binding.previewStatus.isVisible = false
+            return
+        }
+        // 当前分组里没有这个台就切回「全部」，否则列表里根本找不到它
+        if (rows.none { it.channel.key == channel.key } && selectedKey != LiveEntry.KEY_ALL) {
+            select(LiveEntry.KEY_ALL)
+        }
+        focusRow(channel.key, force = true)
+        previewLater(channel, force = true)
+    }
+
     private fun toggleFavorite(channel: LiveChannel) {
         lifecycleScope.launch {
             val added = ServiceLocator.settings.toggleLiveFavorite(channel.key)
@@ -734,7 +798,21 @@ class LiveActivity : BaseActivity() {
      * 换完返回这里，列表和预览也会跟到同一个台。
      */
     private fun play(channel: LiveChannel) {
-        val list = rows.map { row -> row.channel.copy(sources = sourcesFor(row.channel)) }
+        // 预览已经把这一路跑通了：提到最前交给播放页，省掉再一次探测。
+        // 那一次探测最长 900ms，按 OK 之后就是这段时间的黑屏等待。
+        val playing = previewUrl?.takeIf {
+            channel.key == previewKey && previewReady && it in channel.sources
+        }
+        val ordered = if (playing != null) {
+            listOf(playing) + sourcesFor(channel).filterNot { it == playing }
+        } else {
+            sourcesFor(channel)
+        }
+        val list = rows.map { row ->
+            row.channel.copy(
+                sources = if (row.channel.key == channel.key) ordered else sourcesFor(row.channel)
+            )
+        }
         val index = list.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
         if (list.isNotEmpty()) {
             // 分组名一起带过去：全屏浮层的标题要显示它是从哪个分组里挑的
@@ -746,14 +824,16 @@ class LiveActivity : BaseActivity() {
         listAdapter.setPlaying(channel.key)
 
         val intent = Intent(this, PlayerActivity::class.java)
-            .putExtra(PlayerActivity.EXTRA_LIVE_URL, channel.url)
+            .putExtra(PlayerActivity.EXTRA_LIVE_URL, ordered.firstOrNull() ?: channel.url)
             .putExtra(PlayerActivity.EXTRA_LIVE_TITLE, channel.name)
+            // 首源已在预览里出过画面：播放页可以直接 prepare，不必再探一遍
+            .putExtra(PlayerActivity.EXTRA_LIVE_TRUSTED, playing != null)
         // 同一个台的镜像一起带过去：一个源放不出来，播放页自己换下一个，
         // 不需要退回列表让孩子再点一次（聚合源里第一个镜像经常是死的）
-        if (channel.mirrorCount > 1) {
+        if (ordered.size > 1) {
             intent.putStringArrayListExtra(
                 PlayerActivity.EXTRA_LIVE_SOURCES,
-                ArrayList(channel.sources)
+                ArrayList(ordered)
             )
         }
         startActivity(intent)
@@ -926,19 +1006,31 @@ class LiveActivity : BaseActivity() {
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // 浮层淡出后的第一下只负责唤醒：否则"唤醒"和"换台"会同时发生，
-            // 孩子看到的是画面还在、台已经换了
-            if (panelDimmed) {
-                wakePanel()
-                if (event.keyCode != KeyEvent.KEYCODE_BACK) return true
-            } else {
-                armPanelIdle()
+            // 浮层淡出后，唤醒和动作一起做：以前第一下只负责叫醒浮层，
+            // 想换台得先按一下「空键」再按一下——淡出本来是为了画面干净，
+            // 不该让每次回来都多一次按键。
+            if (panelDimmed) wakePanel() else armPanelIdle()
+
+            // 数字键直达台号：几百个台靠上下滚太慢，这是遥控器上最省事的跳转
+            if (event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+                if (event.repeatCount == 0) pushJumpDigit(event.keyCode - KeyEvent.KEYCODE_0)
+                return true
             }
+
             when (event.keyCode) {
                 // MENU 刷新：家长改完配置最顺手的动作
                 KeyEvent.KEYCODE_MENU -> {
                     load(force = true)
                     return true
+                }
+
+                // 分组栏上按 OK = 直接进列表。以前只有「→ 走到最后一枚胶囊」才能进，
+                // 14 个分组意味着最多要按 14 次右键，这条路径是整页最烦的地方
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (binding.rail.hasFocus()) {
+                        focusCurrentRow(force = true)
+                        return true
+                    }
                 }
 
                 // 分组是一行横向胶囊：右键先在胶囊之间走，走到最后一枚才跳进列表。
@@ -985,6 +1077,9 @@ class LiveActivity : BaseActivity() {
 
         /** 焦点停下多久才起播：上下键连按时不为一堆台反复 prepare */
         const val PREVIEW_DEBOUNCE_MS = 320L
+
+        /** 数字键跳台：停手这么久才认为输入结束（再久就成了等，再短会切断两位数） */
+        const val JUMP_IDLE_MS = 1_200L
 
         /** 左侧浮层静置多久淡出（PS05-08） */
         const val PANEL_IDLE_MS = 8_000L

@@ -108,6 +108,13 @@ class PlayerActivity : BaseActivity() {
     private var liveSources: List<String> = emptyList()
     private var liveIndex = 0
 
+    /**
+     * 首源可信：列表页的预览已经把它放出来了，进来可以直接 prepare。
+     *
+     * 只对「进来这一下」有效，后续换台照旧探测（换台时源变了，没有可信依据）。
+     */
+    private var liveTrusted = false
+
     /** 全屏时按 OK 呼出的频道浮层是否正在显示 */
     private var panelShown = false
 
@@ -265,6 +272,7 @@ class PlayerActivity : BaseActivity() {
         liveIndex = 0
         liveUrl = liveSources.firstOrNull()
         liveTitle = intent.getStringExtra(EXTRA_LIVE_TITLE)
+        liveTrusted = intent.getBooleanExtra(EXTRA_LIVE_TRUSTED, false)
         if (mediaId == 0L && remotePath == null && liveUrl == null) {
             finish()
             return
@@ -460,6 +468,18 @@ class PlayerActivity : BaseActivity() {
         binding.error.isVisible = false
         val sources = liveSources.ifEmpty { listOfNotNull(url.takeIf { it.isNotBlank() }) }
         if (sources.isEmpty()) return
+
+        // 列表页的预览已经在放这一路了：直接 prepare。
+        // 探测那一步最长 900ms，而用户此刻刚刚按了 OK，等的就是画面。
+        if (liveTrusted && sources.firstOrNull() == url) {
+            liveTrusted = false
+            liveUrl = url
+            liveIndex = 0
+            Log.i(TAG, "直播间起播「${liveTitle ?: ""}」沿用预览源 url=${url.take(140)}")
+            startPlayer(Uri.parse(url), 0L)
+            return
+        }
+        liveTrusted = false
 
         // 首次起播也走一遍探测：订阅里的第一路常常是死的，
         // 直接 prepare 就要先等一个看门狗才肯换（10 秒黑屏）
@@ -897,6 +917,40 @@ class PlayerActivity : BaseActivity() {
      *
      * @return 还有下一个源并已经切过去了；false 表示这是最后一个
      */
+    /**
+     * 手动换线路（直播中按 ← / →）。
+     *
+     * 同一个台挂的镜像差别很大：一路 1080P、另一路 480P，或者某一路此刻转圈。
+     * 以前左右键在直播里只弹一句「不能快进快退」，等于这两个键是废的；
+     * 改成换线路之后，用户看到画面糊就能自己换一路，不必退回列表重选。
+     */
+    private fun switchLiveSource(delta: Int) {
+        if (liveUrl == null) return
+        if (liveSources.size <= 1) {
+            showOsd(
+                getString(R.string.live_osd_one_source),
+                getString(R.string.live_osd_live),
+                1_800
+            )
+            return
+        }
+        val size = liveSources.size
+        liveIndex = ((liveIndex + delta) % size + size) % size
+        val next = liveSources[liveIndex]
+        liveUrl = next
+        liveRetries = 0
+        // 换线路是「新的一次机会」，libVLC 兜底状态跟着复位
+        fellBack = false
+        osdHandler.removeCallbacks(liveWatchdog)
+        Log.i(TAG, "手动换线路 ${liveIndex + 1}/$size url=${next.take(120)}")
+        showOsd(
+            liveTitle ?: getString(R.string.live_title),
+            getString(R.string.live_osd_source, liveIndex + 1, size),
+            2_000
+        )
+        startPlayer(Uri.parse(next), 0L)
+    }
+
     private fun switchToNextSource(): Boolean {
         if (liveIndex + 1 >= liveSources.size) return false
         // 一路试到头也不是办法：一份聚合源里同台能挂 20 个地址，大部分是不通的境外 IP，
@@ -1521,14 +1575,19 @@ class PlayerActivity : BaseActivity() {
             // 快进 / 快退：单击 10 秒，连按加长到 30 秒、1 分钟
             KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                // 直播是实时流，没有「快进」这回事，给一句提示比默默无反应好
+                // 直播没有「快进」这回事：方向键改成换下一路镜像，
+                // 媒体键仍给一句提示（有些遥控器把这两个键印成快进）
                 if (liveUrl != null) {
                     if (down && event.repeatCount == 0) {
-                        showOsd(
-                            getString(R.string.live_osd_no_seek),
-                            getString(R.string.live_osd_live),
-                            1_600
-                        )
+                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                            switchLiveSource(1)
+                        } else {
+                            showOsd(
+                                getString(R.string.live_osd_no_seek),
+                                getString(R.string.live_osd_live),
+                                1_600
+                            )
+                        }
                     }
                     return true
                 }
@@ -1543,11 +1602,15 @@ class PlayerActivity : BaseActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 if (liveUrl != null) {
                     if (down && event.repeatCount == 0) {
-                        showOsd(
-                            getString(R.string.live_osd_no_seek),
-                            getString(R.string.live_osd_live),
-                            1_600
-                        )
+                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            switchLiveSource(-1)
+                        } else {
+                            showOsd(
+                                getString(R.string.live_osd_no_seek),
+                                getString(R.string.live_osd_live),
+                                1_600
+                            )
+                        }
                     }
                     return true
                 }
@@ -1914,6 +1977,9 @@ class PlayerActivity : BaseActivity() {
 
         /** 同一频道的全部镜像地址；带上它，一个源放不出来就自动换下一个 */
         const val EXTRA_LIVE_SOURCES = "extra_live_sources"
+
+        /** 首源已在列表页预览里出过画面：播放页可以跳过探测直接起播 */
+        const val EXTRA_LIVE_TRUSTED = "extra_live_trusted"
 
         /** 直播断流最多重连几次（按到 0 后换下一个镜像，镜像用尽才切 libVLC） */
         private const val MAX_LIVE_RETRIES = 3

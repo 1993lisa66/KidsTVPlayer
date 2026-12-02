@@ -53,7 +53,12 @@
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
     <string name="parent_pin_title">家长设置 · 家长 PIN</string>
     <string name="live_panel_hint">上下选台 · OK 切换 · 返回收起</string>
-    <string name="live_osd_help">上下 换台 · OK 频道列表 · 返回键 回频道页 · MENU 帮助</string>
+    <string name="live_keys_hint">OK 播放 · 长按 OK 收藏 · 数字键跳台</string>
+    <string name="live_jump_input">跳台 %1$s…</string>
+    <string name="live_jump_none">没有第 %1$s 台</string>
+    <string name="live_osd_help">上下 换台 · 左右 换线路 · OK 频道列表 · 返回键 回频道页</string>
+    <string name="live_osd_source">线路 %1$d / %2$d · 左右键再换</string>
+    <string name="live_osd_one_source">这个台只有一路源</string>
     <string name="live_osd_live">直播 · OK 换台</string>
     <string name="live_osd_no_seek">直播不能快进快退</string>
     <string name="live_no_channel">没有可切换的频道列表</string>

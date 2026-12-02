@@ -28,6 +28,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/layer_base"
+        app:keep_content_on_player_reset="true"
         app:resize_mode="fit"
         app:show_buffering="never"
         app:surface_type="texture_view"
@@ -197,6 +198,21 @@
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:scrollbars="none" />
+
+            <!--
+                按键提示：这页的可用操作不止「上下」——数字键跳台、长按 OK 收藏
+                都没有任何视觉线索，不写出来等于不存在。
+            -->
+            <TextView
+                android:id="@+id/keysHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/lv_panel_gap"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.4"
+                android:text="@string/live_keys_hint"
+                android:textColor="@color/text_3"
+                android:textSize="@dimen/text_caption" />
         </LinearLayout>
     </FrameLayout>
 

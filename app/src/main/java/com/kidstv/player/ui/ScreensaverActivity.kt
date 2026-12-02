@@ -104,8 +104,14 @@ class ScreensaverActivity : BaseActivity() {
     }
 
     companion object {
-        /** 熄屏亮度：0.30，比视频暗、比黑屏能看见画面 */
-        const val SCREEN_BRIGHTNESS = 0.30f
+        /**
+         * 熄屏亮度。
+         *
+         * 原来 0.30：叠加 35% 的 saver_dim 和左侧渐变之后，实际观感接近全黑，
+         * 白天得凑近才看得清时间。提到 0.50，与休息遮罩（0.48）对齐 ——
+         * 「比视频暗一档」靠的是那两层压暗，不该再靠压低背光来实现。
+         */
+        const val SCREEN_BRIGHTNESS = 0.50f
         private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

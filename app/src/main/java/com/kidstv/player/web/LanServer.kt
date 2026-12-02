@@ -320,7 +320,7 @@ class LanServer(
             .put("size", store.size())
             .put("savedAt", store.savedAt())
             .put("name", store.origin())
-            // 内置默认源：没导入文件时电视端直接读 assets 里那份 live_lite.m3u
+            // 内置默认源：没导入文件时电视端直接读 assets 里那份 live.m3u
             .put("builtin", store.hasBuiltin())
             .put("builtinName", store.builtinName())
             .put("usingBuiltin", store.usingBuiltin())

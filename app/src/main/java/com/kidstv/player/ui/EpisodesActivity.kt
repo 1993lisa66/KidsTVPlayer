@@ -212,11 +212,15 @@ class EpisodesActivity : BaseActivity() {
             if (poster == loadedPoster) return@launch
             loadedPoster = poster
             if (!poster.isNullOrBlank() && File(poster).exists()) {
+                // 海报框是 300×450 的竖版（2:3），解码尺寸必须跟着框走。
+                // 这里原来是写死的 override(416, 234)（16:9）：竖版海报先被压成横版、
+                // 再被 centerCrop 回 2:3，等于上下各切掉一大块，人脸经常只剩下半张。
+                val posterW = resources.getDimensionPixelSize(R.dimen.ep_poster_w)
+                val posterH = resources.getDimensionPixelSize(R.dimen.ep_poster_h)
                 Glide.with(binding.poster)
                     .load(File(poster))
                     .centerCrop()
-                    // 和首页海报卡同一比例（16:9），避免同一张封面在两处被裁得不一样
-                    .override(416, 234)
+                    .override(posterW, posterH)
                     .placeholder(R.drawable.bg_poster)
                     .into(binding.poster)
             } else {

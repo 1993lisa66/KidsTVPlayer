@@ -49,7 +49,7 @@ class LiveFileStore(context: Context) {
     /**
      * 读全文；文件不存在或读取失败返回 null。
      *
-     * 没导入过文件时回退读 **内置默认源**（`assets/live/live_lite.m3u`）：
+     * 没导入过文件时回退读 **内置默认源**（`assets/live/live.m3u`）：
      * 家长只要把「直播」开关打开就有台，不必先去网页端传一份 m3u 上来。
      */
     fun read(): String? {
@@ -142,9 +142,9 @@ class LiveFileStore(context: Context) {
         const val FILE_NAME = "imported.m3u"
         const val ORIGIN_NAME = "imported.name"
 
-        /** 内置默认源：随包发布的 CCSH/IPTV 精简版，没导入文件时直接用它 */
-        const val BUILTIN_ASSET = "live/live_lite.m3u"
-        const val BUILTIN_NAME = "内置 live_lite.m3u"
+        /** 内置默认源：随包发布的 CCSH/IPTV 完整版，没导入文件时直接用它 */
+        const val BUILTIN_ASSET = "live/live.m3u"
+        const val BUILTIN_NAME = "内置 live.m3u"
 
         /** 上限 16MB：够放十几万条，再大就不是播放列表了 */
         const val MAX_BYTES = 16L * 1024 * 1024

@@ -105,7 +105,7 @@ data class LiveConfig(
 
     companion object {
         /**
-         * 内置默认源（`assets/live/live_lite.m3u`，CCSH/IPTV 的精简版）的等价在线地址。
+         * 内置默认源（`assets/live/live.m3u`，CCSH/IPTV 的完整版）的等价在线地址。
          *
          * 直连 `raw.githubusercontent.com` 在国内网络下基本拉不动，统一走 ghfast 加速 ——
          * 和这份 m3u 里 logo / EPG 用的前缀是同一个。真拉了也能用，只是没有本地文件快。

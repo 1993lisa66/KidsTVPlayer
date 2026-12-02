@@ -713,9 +713,15 @@ class MainActivity : BaseActivity() {
         }
         // 反过来：从顶部入口按下来也要落在第一个芯片上，不能掉到海报墙里跳过分类
         chips.firstOrNull()?.id?.let { firstChipId ->
+            binding.btnLive.nextFocusDownId = firstChipId
+            binding.btnCloud.nextFocusDownId = firstChipId
             binding.btnHistory.nextFocusDownId = firstChipId
             binding.btnParent.nextFocusDownId = firstChipId
         }
+        // 芯片在左上、顶栏按钮在右上，两者水平方向不相交：框架按几何找「上方节点」
+        // 会找不到，焦点直接掉到根布局 —— 之后遥控器按什么都不动。
+        // 这里显式把每个芯片的上方接到顶栏第一个按钮上。
+        chips.forEach { it.nextFocusUpId = binding.btnLive.id }
         // 分类数量变了，内容宽度也变了，重新判断两端渐隐
         binding.categoryScroll.post { updateCategoryFade() }
     }
