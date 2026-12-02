@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    首页「为你推荐」海报卡（PS-01 .poster）：2:3 竖版，280×420。
+
+    合集名常显：稿面原本让标题只在聚焦时淡入，实际看下来一排七张光有图、没有名字，
+    家长根本认不出是哪部片。现在标题始终压在底部渐变上，聚焦只做放大 + 描边。
+
+    圆角/裁剪只作用在内部 media 容器，根节点不能带 clipToOutline，
+    否则 foreground 的焦点描边会被圆角裁掉（只剩左右两竖边）。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/home_poster_w"
+    android:layout_height="@dimen/home_poster_h"
+    android:background="@drawable/bg_card"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:foreground="@drawable/bg_card_frame">
+
+    <FrameLayout
+        android:id="@+id/media"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_card"
+        android:clipChildren="true"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/poster"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_poster"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_poster_scrim"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:paddingStart="@dimen/hcard_cap_pad_h"
+            android:paddingTop="@dimen/poster_cap_pad_top"
+            android:paddingEnd="@dimen/hcard_cap_pad_h"
+            android:paddingBottom="@dimen/poster_cap_pad_bottom"
+            android:textColor="@color/text_1"
+            android:textSize="@dimen/text_body_l" />
+    </FrameLayout>
+</FrameLayout>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    家长页功能行右侧的按钮（.fnrow .fbtn）。
+    按钮本身不吃焦点（焦点在整行上），靠 duplicateParentState 跟着整行一起变：
+    行聚焦时按钮转琥珀——稿面的 .fnrow.is-focus .fbtn 就是这个效果。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_pill" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_raised" />
+            <corners android:radius="@dimen/radius_pill" />
+        </shape>
+    </item>
+</selector>

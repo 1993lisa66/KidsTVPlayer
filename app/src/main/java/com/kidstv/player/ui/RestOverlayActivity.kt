@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -36,38 +37,43 @@ class RestOverlayActivity : BaseActivity() {
     private var difficulty = 2
     private var wrongCount = 0
 
-    /** 冷却剩余秒数；0 表示可以长按 OK 答题了 */
-    private var cooldownLeft = 0
+    /**
+     * 冷却截止时刻（elapsedRealtime，含深度休眠时间）。
+     *
+     * 以前用 Handler 每秒减 1，电视睡几小时后起来还按「醒着的时间」倒数，
+     * 孩子长按 OK 被静默忽略，看起来就是熄屏页再也退不出去。
+     */
+    private var cooldownDeadlineMs = 0L
 
     /** 验证面板开着时不要重复弹 */
     private var challengeShowing = false
-
-    /** 冷却结束、允许答题 */
-    private var canVerify = false
 
     private val handler = Handler(Looper.getMainLooper())
 
     private val cooldownTicker = object : Runnable {
         override fun run() {
             if (isFinishing) return
-            if (cooldownLeft > 0) {
-                cooldownLeft--
+            if (remainingCooldownSec() > 0) {
                 renderHint()
                 handler.postDelayed(this, 1_000L)
             } else {
-                canVerify = true
                 renderHint()
             }
         }
 
         fun start(seconds: Int) {
             handler.removeCallbacks(this)
-            cooldownLeft = seconds.coerceAtLeast(0)
-            canVerify = cooldownLeft <= 0
+            val wait = seconds.coerceAtLeast(0)
+            cooldownDeadlineMs = SystemClock.elapsedRealtime() + wait * 1_000L
             renderHint()
-            if (cooldownLeft > 0) handler.postDelayed(this, 1_000L)
+            if (wait > 0) handler.postDelayed(this, 1_000L)
         }
     }
+
+    /** 距可验证还有多少秒；睡过去的时间也算，唤醒后立刻归零 */
+    private fun remainingCooldownSec(): Int =
+        ((cooldownDeadlineMs - SystemClock.elapsedRealtime() + 999) / 1_000)
+            .coerceAtLeast(0L).toInt()
 
     private val dayWatcher = object : Runnable {
         override fun run() {
@@ -126,6 +132,8 @@ class RestOverlayActivity : BaseActivity() {
         super.onResume()
         WatchController.markOverlayVisible(true)
         window.attributes = window.attributes.apply { screenBrightness = REST_BRIGHTNESS }
+        // 休眠唤醒后 Handler 的 tick 可能还没跑，先把冷却提示按真实时间刷一次
+        renderHint()
         // 从验证弹层 / 家长页回来时，焦点可能丢了，补回来
         if (window.currentFocus == null && !challengeShowing) binding.root.requestFocus()
     }
@@ -142,9 +150,10 @@ class RestOverlayActivity : BaseActivity() {
 
     /** 底部那行小字：冷却中报剩余时间，冷却结束改回「怎么解锁」 */
     private fun renderHint() {
+        val left = remainingCooldownSec()
         binding.restHint.text = when {
-            cooldownLeft >= 60 -> getString(R.string.rest_countdown_min, cooldownLeft / 60)
-            cooldownLeft > 0 -> getString(R.string.rest_countdown_sec, cooldownLeft)
+            left >= 60 -> getString(R.string.rest_countdown_min, left / 60)
+            left > 0 -> getString(R.string.rest_countdown_sec, left)
             else -> getString(R.string.rest_hint)
         }
     }
@@ -152,7 +161,8 @@ class RestOverlayActivity : BaseActivity() {
     /** 长按 OK：冷却好了才出题；冷却中静默忽略，不打扰画面 */
     private fun requestVerify() {
         if (challengeShowing) return
-        if (!canVerify || cooldownLeft > 0) return
+        // 睡了几个小时后 Handler 的 tick 可能还没跑，这里按真实时间补判一次
+        if (remainingCooldownSec() > 0) return
         showChallenge()
     }
 
@@ -174,7 +184,6 @@ class RestOverlayActivity : BaseActivity() {
     }
 
     private fun onCorrect() {
-        canVerify = false
         WatchController.unlockSession()
         lifecycleScope.launch {
             WatchController.persist(ServiceLocator.settings)
@@ -249,6 +258,8 @@ class RestOverlayActivity : BaseActivity() {
                 isDefaultPin = !changed,
                 onSuccess = {
                     challengeShowing = false
+                    // 家长页要在 PIN 门后停留，别让看门狗每 2 秒把熄屏页盖回来
+                    WatchController.setOverlaySuppressed(true)
                     startActivity(Intent(this@RestOverlayActivity, ParentSettingsActivity::class.java))
                     finish()
                 },

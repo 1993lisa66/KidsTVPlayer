@@ -38,21 +38,58 @@ object StorageLocator {
     fun findUsbRoots(): List<File> =
         findMountRoots().filter { VOLUME_ID.matches(it.name) }
 
-    /**
-     * 实际要扫描的根目录：
-     * 1. 家长配置过的目录优先；
-     * 2. 没配置时退回 U 盘根目录。
-     */
-    fun resolveScanRoots(configured: List<String>): List<File> {
-        val configuredDirs = configured
-            .map { it.trim().trimEnd('/') }
-            .filter { it.isNotEmpty() }
-            .map { File(it) }
-            .filter { it.isDirectory && it.canRead() }
-        if (configuredDirs.isNotEmpty()) return configuredDirs
+    /** 媒体库子目录约定：不管内置存储还是 U 盘，视频都放在 `<存储根>/KidsTV/` 下 */
+    const val LIBRARY_DIR = "KidsTV"
 
-        val usb = findUsbRoots()
-        return if (usb.isNotEmpty()) usb else findMountRoots()
+    /** 把「存储根」规范成「媒体库目录」；本身已经是 KidsTV 就原样返回（幂等） */
+    fun libraryDir(root: File): File =
+        if (root.name.equals(LIBRARY_DIR, ignoreCase = true)) root
+        else File(root, LIBRARY_DIR)
+
+    /**
+     * 实际要扫描的媒体库目录 = **配置根 /KidsTV + 自动并入的 U 盘根 /KidsTV**。
+     *
+     * ```
+     * 配置：/sdcard                  → /sdcard/KidsTV
+     * 配置：/sdcard/KidsTV           → /sdcard/KidsTV（不重复拼）
+     * 插入：/storage/6AE0-9899      → /storage/6AE0-9899/KidsTV（没配置也会扫）
+     * ```
+     *
+     * 这样插上一只带 KidsTV 目录的 U 盘不用改任何设置；换 U 盘、卷号变了也一样。
+     * 只保留真实存在且可读的目录，配置优先、U 盘按挂载路径稳定排序并去重。
+     * 一个都没找到时退回内置存储的 KidsTV（存在才加），避免拔盘后误报 NoStorage。
+     */
+    fun resolveScanRoots(configured: List<String>): List<File> =
+        resolveScanRoots(configured, findUsbRoots().ifEmpty { findMountRoots() })
+
+    /**
+     * 合并逻辑本体；[detectedMountRoots] 可注入，便于在没有真 U 盘时验证
+     * 「配置根 + 自动并入的 U 盘根」是否按预期工作。生产调用走上面的单参入口。
+     */
+    fun resolveScanRoots(configured: List<String>, detectedMountRoots: List<File>): List<File> {
+        val result = LinkedHashSet<File>()
+
+        fun addLibraryUnder(root: File) {
+            val dir = libraryDir(root)
+            if (dir.isDirectory && dir.canRead()) result.add(dir)
+        }
+
+        // 1) 家长配置的存储根
+        configured.map { it.trim().trimEnd('/') }
+            .filter { it.isNotEmpty() }
+            .map(::File)
+            .forEach(::addLibraryUnder)
+
+        // 2) 自动并入检测到的 U 盘根
+        detectedMountRoots.forEach(::addLibraryUnder)
+
+        // 3) 兜底：内置存储
+        if (result.isEmpty()) {
+            File("/sdcard", LIBRARY_DIR)
+                .takeIf { it.isDirectory && it.canRead() }
+                ?.let { result.add(it) }
+        }
+        return result.toList()
     }
 
     fun containsVideo(file: File): Boolean {

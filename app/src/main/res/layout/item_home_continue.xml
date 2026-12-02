@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    首页「继续观看」卡（PS-01 .hcard）：320×180，16:9 满幅封面。
+    设计稿把角标、标题、进度条都压在画面里，没有下方文字条 —— 和推荐区的 2:3 海报
+    是两套排版，所以单独一个布局。
+
+    z 序：封面 → 底部渐变 → 标题/进度 → 集号角标 → 焦点描边（foreground 永远最上）
+
+    圆角和裁剪只发生在内部 media 容器上：
+    根节点一旦带 clipToOutline，foreground 的描边会被圆角一起裁掉，聚焦时只剩左右两竖边。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/home_card_w"
+    android:layout_height="@dimen/home_card_h"
+    android:background="@drawable/bg_card"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:foreground="@drawable/bg_card_frame">
+
+    <FrameLayout
+        android:id="@+id/media"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_card"
+        android:clipChildren="true"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/poster"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_poster"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <!-- 底部渐变：设计稿 cap 的 0deg rgba(10,14,26,.96) → 透明 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/hcard_scrim_h"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_hcard_scrim" />
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="@dimen/hcard_cap_pad_h"
+            android:layout_marginEnd="@dimen/hcard_cap_pad_h"
+            android:layout_marginBottom="@dimen/hcard_cap_pad_bottom"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_1"
+            android:textSize="@dimen/text_body_l" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/hcard_bar_h"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="@dimen/hcard_cap_pad_h"
+            android:layout_marginEnd="@dimen/hcard_cap_pad_h"
+            android:layout_marginBottom="@dimen/hcard_bar_bottom"
+            android:max="100"
+            android:progressDrawable="@drawable/bg_progress_card" />
+
+        <TextView
+            android:id="@+id/badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|top"
+            android:layout_marginStart="@dimen/space_3"
+            android:layout_marginTop="@dimen/space_3"
+            android:background="@drawable/bg_badge_episode"
+            android:paddingStart="@dimen/badge_pad_h"
+            android:paddingTop="@dimen/badge_pad_v"
+            android:paddingEnd="@dimen/badge_pad_h"
+            android:paddingBottom="@dimen/badge_pad_v"
+            android:textColor="@color/text_2"
+            android:textSize="@dimen/text_badge" />
+    </FrameLayout>
+</FrameLayout>

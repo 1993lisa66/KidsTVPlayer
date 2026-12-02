@@ -18,7 +18,6 @@
     <!-- 续播卡角标：「第 3 集」，集号缺失时退化成「继续观看」 -->
     <string name="home_episode_badge">第 %1$d 集</string>
     <string name="home_episode_badge_season">第 %1$d 季 · 第 %2$d 集</string>
-    <string name="hint_episodes">OK 播放 · 长按 OK 设置封面 · 返回键回海报墙</string>
     <!-- 详情页 footer：集数信息 + 键位，稿面就是这一行 -->
     <string name="hint_episodes_footer">上下键选集 · OK 播放</string>
     <string name="hint_episodes_footer_seasons">上下键选集 · 左右键切季 · OK 播放</string>
@@ -46,7 +45,6 @@
     <string name="live_not_configured">还没有配置直播源。\n\n请用手机或电脑浏览器打开家长网页：\n%1$s\n在「直播」卡片填 M3U 订阅地址，或把 m3u 文件导入进来，然后勾选启用。</string>
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
-    <string name="remote_pin_title">网盘 · 家长 PIN</string>
     <string name="parent_pin_title">家长设置 · 家长 PIN</string>
     <string name="live_panel_hint">上下选台 · OK 切换 · 返回收起</string>
     <string name="live_osd_help">上下 换台 · OK 频道列表 · 返回键 回频道页 · MENU 帮助</string>
@@ -58,15 +56,9 @@
     <string name="live_switching_source">这个源放不出来，换第 %1$d/%2$d 个源…</string>
 
     <string name="empty_title">还没有影片</string>
-    <string name="empty_note">把 U 盘插到电视上会自动扫描，也可以直接打开网盘挑一集。</string>
+    <string name="empty_note">把 U 盘插到电视上会自动扫描；网盘内容请从「家长 → 网盘」进入。</string>
     <string name="empty_title_no_usb">没有检测到 U 盘</string>
     <string name="empty_note_no_usb">把存了影片的 U 盘插到电视 USB 口，插上后会自动扫描。</string>
-    <string name="empty_action_open_alist">打开网盘</string>
-
-    <!-- 首页「继续观看」卡片 -->
-    <string name="resume_kicker">继续观看</string>
-    <string name="resume_time">%1$s / %2$s</string>
-    <string name="resume_time_simple">已看 %1$s</string>
 
     <string name="history_title">观看历史</string>
     <!-- 时间分组（稿面 .hi-gt）：今天 / 昨天 / 更早 -->
@@ -94,11 +86,11 @@
     <string name="history_yesterday">昨天 %1$s</string>
     <string name="common_cancel">取消</string>
     <string name="empty_title_filter">这个分类还没有影片</string>
-    <string name="empty_note_filter">试试切到「全部」，或按右上的「刷新」重新扫描。</string>
+    <string name="empty_note_filter">试试切到「全部」重新挑选。</string>
 
     <!-- 网盘目录浏览（协议无关：Alist / WebDAV 走同一套界面） -->
     <string name="remote_title">网盘</string>
-    <string name="remote_hint">OK 进入目录 / 播放视频 · 返回键上一层 · MENU 回根目录</string>
+    <string name="remote_hint">上下选择 · OK 进入目录 / 播放视频 · 返回键上一层 · MENU 回根目录</string>
     <string name="remote_loading">正在读取目录…</string>
     <string name="remote_empty">这个目录里没有视频</string>
     <string name="remote_not_configured">还没有配置网盘。请在手机浏览器打开 %1$s 填写协议、地址和账号</string>
@@ -177,7 +169,6 @@
     <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_saved">已保存</string>
 
-    <string name="pin_hint">用遥控器数字键输入 4 位密码，DEL 删除</string>
     <!-- PS-03 稿面文案：副标题一句固定提示，底部一行说明 -->
     <string name="pin_subtitle">请输入 4 位家长密码</string>
     <string name="pin_hint_soft">默认 0000，进入后可修改</string>

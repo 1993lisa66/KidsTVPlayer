@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
@@ -13,22 +12,18 @@ import com.kidstv.player.data.WatchConfig
 import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.databinding.ActivityParentSettingsBinding
 import com.kidstv.player.scan.ScanState
-import com.kidstv.player.scan.StorageLocator
 import com.kidstv.player.watch.WatchController
 import com.kidstv.player.web.LanServer
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 家长设置（电视端）：只做"选择题"。
  *
  * 遥控器没有数字键也没有软键盘，所以在电视上只保留左右切换的档位；
- * TMDB Key、精确分钟数、媒体路径、分类全部交给局域网网页端（[LanServer]）。
+ * 精确分钟数、媒体路径、分类全部交给局域网网页端（[LanServer]）。
  */
-class ParentSettingsActivity : AppCompatActivity() {
+class ParentSettingsActivity : BaseActivity() {
 
     private lateinit var binding: ActivityParentSettingsBinding
 
@@ -69,9 +64,8 @@ class ParentSettingsActivity : AppCompatActivity() {
         get() = listOf(
             binding.rowSession, binding.rowExtra,
             binding.rowCooldown, binding.rowDifficulty,
-            binding.btnRescan, binding.btnScrape, binding.btnRescrapeAll,
-            binding.btnImportKey, binding.btnReset,
-            binding.btnSyncAlist, binding.btnCloud, binding.btnLive
+            binding.fnRescan.btnRescan, binding.fnReset.btnReset,
+            binding.fnSync.btnSyncAlist, binding.fnCloud.btnCloud, binding.fnLive.btnLive
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
@@ -94,22 +88,22 @@ class ParentSettingsActivity : AppCompatActivity() {
             val config = ServiceLocator.settings.config()
 
             bindNumberRow(
-                binding.rowSession, getString(R.string.parent_session),
+                binding.rowSession, getString(R.string.parent_row_session),
                 SESSION_OPTIONS, config.sessionMinutes
             ) { "$it 分钟" }
 
             bindNumberRow(
-                binding.rowExtra, getString(R.string.parent_extra),
+                binding.rowExtra, getString(R.string.parent_row_extra),
                 EXTRA_OPTIONS, config.extraMinutes
             ) { if (it == 0) "同本轮" else "+$it 分钟" }
 
             bindNumberRow(
-                binding.rowCooldown, getString(R.string.parent_cooldown),
+                binding.rowCooldown, getString(R.string.parent_row_cooldown),
                 COOLDOWN_OPTIONS, config.cooldownSec
             ) { if (it == 0) "立即出题" else "$it 秒" }
 
             bindNumberRow(
-                binding.rowDifficulty, getString(R.string.parent_difficulty),
+                binding.rowDifficulty, getString(R.string.parent_row_difficulty),
                 DIFFICULTY_OPTIONS, config.difficulty
             ) { difficultyLabel(it) }
 
@@ -118,22 +112,20 @@ class ParentSettingsActivity : AppCompatActivity() {
             binding.rowCooldown.onValueChanged = { persistRows() }
             binding.rowDifficulty.onValueChanged = { persistRows() }
 
-            binding.btnRescan.setOnClickListener { rescan() }
-            binding.btnScrape.setOnClickListener { scrape() }
-            binding.btnRescrapeAll.setOnClickListener { rescrapeAll() }
-            binding.btnImportKey.setOnClickListener { importKeyFromUsb() }
-            binding.btnReset.setOnClickListener { resetToday() }
-            binding.btnSyncAlist.setOnClickListener { syncAlist() }
+            binding.fnRescan.btnRescan.setOnClickListener { rescan() }
+            binding.fnReset.btnReset.setOnClickListener { resetToday() }
+            binding.fnSync.btnSyncAlist.setOnClickListener { syncAlist() }
             // 网盘 / 直播两个独立入口：本页已在家长 PIN 门后，进来免二次验证
-            binding.btnCloud.setOnClickListener {
+            binding.fnCloud.btnCloud.setOnClickListener {
                 startActivity(Intent(applicationContext, RemoteBrowserActivity::class.java))
             }
-            binding.btnLive.setOnClickListener {
+            binding.fnLive.btnLive.setOnClickListener {
                 startActivity(Intent(applicationContext, LiveActivity::class.java))
             }
 
             refreshUsage()
             renderAlistStatus()
+            binding.btnBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
             binding.rowSession.requestFocus()
         }
 
@@ -188,38 +180,16 @@ class ParentSettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
             val counters = ServiceLocator.settings.counters()
-            binding.usageValue.text = buildString {
-                append("今日已看 ${counters.dailyTotalSec / 60} 分钟（仅统计，不限制）")
-                append("\n本轮已看 ${counters.accumulatedSec / 60} / ${config.sessionMinutes} 分钟")
+            val usedMin = (counters.accumulatedSec / 60).toInt()
+            binding.statValue.text = usedMin.toString()
+            binding.statLimit.text =
+                getString(R.string.parent_stat_limit, config.sessionMinutes)
+            binding.statBar.max = 1000
+            binding.statBar.progress = if (config.sessionMinutes > 0) {
+                (usedMin * 1000 / config.sessionMinutes).coerceIn(0, 1000)
+            } else {
+                0
             }
-        }
-    }
-
-    private fun importKeyFromUsb() {
-        lifecycleScope.launch {
-            val found = withContext(Dispatchers.IO) {
-                StorageLocator.findMountRoots().firstNotNullOfOrNull { root ->
-                    val candidates = listOf(
-                        File(root, "tmdb_key.txt"),
-                        File(root, "TMDB_KEY.txt"),
-                        File(File(root, "tmdb"), "key.txt")
-                    )
-                    candidates.firstOrNull { it.isFile }?.let { it to it.readLines() }
-                }
-            }
-            if (found == null) {
-                toast(getString(R.string.parent_import_missing))
-                return@launch
-            }
-            val (file, lines) = found
-            val key = lines.getOrNull(0)?.trim().orEmpty()
-            val proxy = lines.getOrNull(1)?.trim().orEmpty()
-            if (key.isBlank()) {
-                toast(getString(R.string.parent_import_missing))
-                return@launch
-            }
-            ServiceLocator.settings.saveTmdb(key, proxy)
-            toast(getString(R.string.parent_import_ok, file.absolutePath))
         }
     }
 
@@ -239,11 +209,6 @@ class ParentSettingsActivity : AppCompatActivity() {
             refreshUsage()
             toast(getString(R.string.parent_reset_done))
         }
-    }
-
-    private fun rescrapeAll() {
-        ServiceLocator.scraper.scrapeAsync(force = true)
-        binding.statusText.text = getString(R.string.parent_rescrape_started)
     }
 
     private fun observeWork() {
@@ -283,7 +248,7 @@ class ParentSettingsActivity : AppCompatActivity() {
             }
         }
         lifecycleScope.launch {
-            ServiceLocator.scraper.progress.collect { progress ->
+            ServiceLocator.coverGenerator.progress.collect { progress ->
                 if (progress.running) {
                     binding.statusText.text = "生成封面 ${progress.done}/${progress.total}：${progress.current}"
                 } else if (progress.total > 0) {
@@ -294,14 +259,9 @@ class ParentSettingsActivity : AppCompatActivity() {
     }
 
     private fun rescan() {
+        // 扫描内部会串好封面生成（目录封面导入 → 截帧兜底 → 回写文件夹）
         ServiceLocator.scanner.scanAsync()
-        ServiceLocator.scraper.scrapeAsync()
         binding.statusText.text = getString(R.string.status_scanning)
-    }
-
-    private fun scrape() {
-        ServiceLocator.scraper.scrapeAsync()
-        binding.statusText.text = "开始生成封面…"
     }
 
     /**

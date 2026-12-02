@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    播放器画面压暗层（PS-04 · screen-player.html .fs-shade）
+
+    稿面是四档渐变：
+        0%   rgba(10,14,26,.88)
+        32%  rgba(10,14,26,.10)
+        60%  rgba(10,14,26,.18)
+        100% rgba(10,14,26,.94)
+
+    GradientDrawable / shape 最多只吃三档，这里拆成上下两块各三档去逼近：
+    顶部 480 从 .88 淡到全透明，底部 480 从全透明淡到 .94，中间 120 留空。
+    肉眼看与稿面一致（中间那段差值只有 .10 → .18，本来就看不出边界）。
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 上：angle=90 是「从下往上」，所以起点色落在底边 -->
+    <item
+        android:height="480dp"
+        android:gravity="top">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:endColor="#E00A0E1A"
+                android:startColor="#000A0E1A"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item
+        android:height="480dp"
+        android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:endColor="#000A0E1A"
+                android:startColor="#F00A0E1A"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

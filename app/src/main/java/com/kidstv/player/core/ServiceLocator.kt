@@ -11,8 +11,8 @@ import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceFactory
 import com.kidstv.player.data.source.StorageSource
 import com.kidstv.player.data.db.AppDatabase
+import com.kidstv.player.scan.CoverGenerator
 import com.kidstv.player.scan.UsbScanner
-import com.kidstv.player.scrape.ScrapeEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,14 +42,19 @@ object ServiceLocator {
         MediaRepository(database.collectionDao(), database.mediaDao(), settings)
     }
 
-    val scanner: UsbScanner by lazy { UsbScanner(appContext, repository, settings) }
+    /** 封面生成：目录里的 poster / -thumb 优先，截帧兜底并回写媒体文件夹 */
+    val coverGenerator: CoverGenerator by lazy {
+        CoverGenerator(appContext, repository, settings)
+    }
+
+    val scanner: UsbScanner by lazy {
+        UsbScanner(appContext, repository, settings, coverGenerator)
+    }
 
     /** 网盘同步器。客户端用提供函数注入，配置改了立刻生效，不用重启应用 */
     val remoteScanner: RemoteScanner by lazy {
         RemoteScanner(appContext, repository, settings) { source() }
     }
-
-    val scraper: ScrapeEngine by lazy { ScrapeEngine(appContext, repository, settings) }
 
     /** 网页端导入的直播列表（应用沙箱里的 imported.m3u） */
     val liveStore: LiveFileStore by lazy { LiveFileStore(appContext) }

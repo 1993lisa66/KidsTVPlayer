@@ -5,55 +5,67 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.ResumeItem
 import com.kidstv.player.databinding.ActivityMainBinding
+import com.kidstv.player.scan.CoverProgress
+import com.kidstv.player.scan.CategoryClassifier
 import com.kidstv.player.scan.ScanState
-import com.kidstv.player.scrape.CategoryClassifier
-import com.kidstv.player.util.GridSpacingItemDecoration
 import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.launch
 
 /**
  * 海报墙：分类筛选 + 合集网格 + 扫描状态 + 家长设置入口。
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val adapter = CollectionAdapter(
+
+    /** 上排：继续观看（16:9，最多 5 部） */
+    private val continueAdapter = HomeContinueAdapter(onClick = { resumeLastPlayed(it) })
+
+    /** 下排：为你推荐（2:3 海报） */
+    private val posterAdapter = HomePosterAdapter(
         onCollection = { openCollection(it) },
-        onSeries = { openSeries(it) },
-        onResume = { resumeLastPlayed(it) }
+        onSeries = { openSeries(it) }
     )
 
     private var allCollections: List<CollectionWithCount> = emptyList()
+
+    /** 已收藏的合集 id：首页「为你推荐」只摆这些（详情页右上角收藏即入列） */
+    private var favoriteIds: Set<Long> = emptySet()
+
     private var collectionCount = 0
     private var scanState: ScanState = ScanState.Idle
     private var scannedOnce = false
     private var initialFocusDone = false
-    private var scrapeProgress = com.kidstv.player.scrape.ScrapeProgress()
+    private var coverProgress = CoverProgress()
 
-    /** 首页「继续观看」当前指向的那一条；null 表示还没播过或已看完 */
-    private var resumeItem: ResumeItem? = null
+    /** 首页「继续观看」整排；空表示还没播过或都看完了 */
+    private var resumeItems: List<ResumeItem> = emptyList()
 
-    /** 续播卡的数据指纹：只有进度/封面真的变了才重建这张卡 */
+    /** 续播区数据指纹：只有进度/封面真的变了才重建这一排 */
     private var resumeSignature = ""
 
     /** 当前列表里可见的条目数（含续播卡），空状态判断用 */
     private var visibleCount = 0
+    /** 屏幕上真实的海报卡数量（已扣除续播卡、已折叠多季） */
+    private var cardCount = 0
 
     /** null = 全部；[UNCATEGORIZED] = 还没打标的 */
     private var selectedCategory: String? = null
@@ -63,7 +75,13 @@ class MainActivity : AppCompatActivity() {
     /** 用户是否已经用遥控器操作过。没有的话，数据一变化就重新把焦点校正到首卡 */
     private var userNavigated = false
 
-    private val gridFocusObserver = object : RecyclerView.AdapterDataObserver() {
+    /** 推荐区当前是不是网格模式（分类页）。切换 LayoutManager 时用，避免重复重建 */
+    private var gridMode = false
+
+    /** 横滚轨道的间距装饰，换 LayoutManager 时要成对换掉 */
+    private var railDecoration: RecyclerView.ItemDecoration? = null
+
+    private val railFocusObserver = object : RecyclerView.AdapterDataObserver() {
         override fun onChanged() = restateInitialFocus()
         override fun onItemRangeChanged(positionStart: Int, itemCount: Int) = restateInitialFocus()
         override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = restateInitialFocus()
@@ -83,16 +101,32 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.grid.layoutManager = GridLayoutManager(this, GRID_SPAN)
-        binding.grid.adapter = adapter
-        // 关掉条目动画：刮削时每写一次库就 submitList 一次，DefaultItemAnimator 的 change
-        // 动画会让封面逐个淡出淡入，看起来像整面墙在闪。焦点/滚动我们本来就是自己接管。
-        binding.grid.itemAnimator = null
-        adapter.registerAdapterDataObserver(gridFocusObserver)
-        binding.grid.isFocusable = false
-        binding.grid.addItemDecoration(
-            GridSpacingItemDecoration(resources.getDimensionPixelSize(R.dimen.card_spacing), GRID_SPAN)
+        // 两排都是横向列表：上排 16:9 续播，下排 2:3 海报（PS-01）
+        binding.railContinue.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.railContinue.adapter = continueAdapter
+        binding.railContinue.itemAnimator = null
+        binding.railContinue.isFocusable = false
+        binding.railContinue.addItemDecoration(
+            RailSpacingDecoration(resources.getDimensionPixelSize(R.dimen.home_rail_gap))
         )
+
+        binding.railPosters.itemAnimator = null
+        binding.railPosters.isFocusable = false
+        // 推荐区排版由 applyPosterLayout 统一管：全部页单行横滚，分类页 7 列网格
+        applyPosterLayout(grid = false, force = true)
+
+        continueAdapter.registerAdapterDataObserver(railFocusObserver)
+        posterAdapter.registerAdapterDataObserver(railFocusObserver)
+
+        // 分类页网格上下滚动时，顶部会留下上一行的卡片底边；滚动位置一过就盖上渐隐
+        binding.railPosters.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = updatePosterFade()
+        })
+        // 冷启动不滚动也要算一次：内容刚够两行时，第三行会从底部内边距冒头
+        binding.railPosters.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updatePosterFade()
+        }
 
         // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件。
         // 顶部不再放「刷新」：扫描入口收进家长中心（那里还能顺带重刮封面）。
@@ -105,31 +139,22 @@ class MainActivity : AppCompatActivity() {
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
-        binding.btnOpenAlist.setOnClickListener { openWithPin(R.string.remote_pin_title) {
-            startActivity(Intent(this@MainActivity, RemoteBrowserActivity::class.java))
-        } }
+        // 网盘入口只留在家长设置页：首页不放任何 alist / WebDAV 入口，
+        // 已同步的网盘视频也被数据源挡在首页之外（见 MediaRepository.observeCollections）。
 
         ensurePermission()
         observeCollections()
         observeResume()
+        observeFavorites()
         observeScanState()
-        observeScrapeProgress()
+        observeCoverProgress()
         checkLockOnLaunch()
 
-        // 状态胶囊左侧的小圆点：让"正在扫描/刮削"一眼可辨
+        // 状态行左侧的小圆点：让"正在扫描/生成封面"一眼可辨
         binding.status.setCompoundDrawablesRelativeWithIntrinsicBounds(
             R.drawable.ic_dot, 0, 0, 0
         )
         binding.status.compoundDrawablePadding = dp(8)
-
-        // 顶部栏高度随分类数量变化（可能换行），网格留白按实际高度来，避免第一行被压住。
-        // 用 layout 监听而不是 post：post 可能跑在首次布局之前，拿到 height=0。
-        binding.header.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop || binding.grid.paddingTop <= dp(8)) {
-                syncGridTopPadding()
-            }
-        }
-        syncGridTopPadding()
 
         // 分类横滚时只在真正被截断的一侧显示渐隐，避免两端常驻把胶囊边缘弄脏
         binding.categoryScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateCategoryFade() }
@@ -169,14 +194,146 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val changed = ServiceLocator.settings.pinChanged()
             val expected = ServiceLocator.settings.pin()
+            // 面板是独立窗口，关掉之后焦点常常悬空：遥控器按什么都不动，
+            // 用户只能再按返回退出应用。开面板前先记下谁拿着焦点，关掉后原样还回去。
+            val previous = window.currentFocus
             PinDialog(
                 activity = this@MainActivity,
                 title = getString(titleRes),
                 expected = expected,
                 isDefaultPin = !changed,
-                onSuccess = { onSuccess() }
+                onSuccess = { onSuccess() },
+                onDismiss = {
+                    binding.root.post { previous?.requestFocus() }
+                }
             ).show()
         }
+    }
+
+    /**
+     * 推荐区排版切换。
+     *
+     * 「全部」页保持稿面的单行横滚（一屏 6 张、按右键翻页）；
+     * 点进某个分类后改成 7 列网格、纵向滚动 —— 分类是第一层筛选，进来就是要「翻完这一类」，
+     * 一行横着划二十下遥控器是没法用的，两行一屏上下按才顺手。
+     *
+     * 高度是连带改的：横滚时轨道固定 home_rail2_h（444），网格时改成 0dp + weight=1
+     * 把标题行以下的剩余空间全部吃掉，否则两行卡片底部会空出半屏。
+     */
+    private fun applyPosterLayout(grid: Boolean, force: Boolean = false) {
+        if (!force && grid == gridMode && binding.railPosters.adapter === posterAdapter) return
+        gridMode = grid
+
+        val lp = binding.posterWrap.layoutParams as LinearLayout.LayoutParams
+        lp.height = if (grid) 0 else resources.getDimensionPixelSize(R.dimen.home_rail2_h)
+        lp.weight = if (grid) 1f else 0f
+        // 分类页没有分区标题了，网格直接顶着分类芯片：留 24 让两者断开，否则挤成一片
+        lp.topMargin = resources.getDimensionPixelSize(
+            if (grid) R.dimen.home_grid_top_gap else R.dimen.space_2
+        )
+        binding.posterWrap.layoutParams = lp
+        // 横滚时不需要上下渐隐，切回去先收起来
+        if (!grid) {
+            binding.posterFadeTop.isVisible = false
+            binding.posterFadeBottom.isVisible = false
+        }
+
+        railDecoration?.let { binding.railPosters.removeItemDecoration(it) }
+        val decoration: RecyclerView.ItemDecoration
+        if (grid) {
+            binding.railPosters.layoutManager = GridLayoutManager(this, GRID_SPAN)
+            decoration = GridSpacingDecoration(
+                GRID_SPAN,
+                resources.getDimensionPixelSize(R.dimen.home_grid_gap)
+            )
+        } else {
+            binding.railPosters.layoutManager =
+                LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+            decoration = RailSpacingDecoration(
+                resources.getDimensionPixelSize(R.dimen.home_rail_gap)
+            )
+        }
+        railDecoration = decoration
+        binding.railPosters.addItemDecoration(decoration)
+
+        /*
+         * 网格的底部内边距要比横滚大：滚到最后一屏时卡片会压在屏幕最下沿，
+         * 连底部安全区一起吃掉了。留 36 让它停在安全区上沿。
+         */
+        val padH = resources.getDimensionPixelSize(R.dimen.safe_h)
+        val padTop = resources.getDimensionPixelSize(R.dimen.home_rail_pad_v)
+        val padBottom = if (grid) {
+            resources.getDimensionPixelSize(R.dimen.home_grid_pad_bottom)
+        } else {
+            padTop
+        }
+        binding.railPosters.setPadding(padH, padTop, padH, padBottom)
+
+        /*
+         * 卡片宽度写在 layoutParams 上（网格由 span 分配满宽、横滚固定 280），
+         * 复用旧 ViewHolder 会带着旧尺寸，所以重设一次 adapter 强制重建。
+         * 切换动作发生在点分类的那一刻，焦点在芯片上，不会丢。
+         */
+        posterAdapter.setGridMode(grid)
+        binding.railPosters.adapter = null
+        binding.railPosters.adapter = posterAdapter
+        binding.railPosters.isFocusable = false
+        // 从网格切回横滚时，滚动位置会沿用网格的偏移，第一张卡被裁掉半张
+        if (!grid) binding.railPosters.scrollToPosition(0)
+        binding.railPosters.post { updatePosterFade() }
+    }
+
+    /**
+     * 网格滚动的上下渐隐，高度按"被裁掉的那一条"算。
+     *
+     * 固定高度的遮罩有两个毛病：滚动一点点就把整张卡的顶部吃掉；
+     * 滚得多了又遮不住残片。这里直接量可见条目残留在视口外/内边距里的部分，
+     * 只把那一截渐隐掉 —— 上下两行都完整可见时完全不显示。
+     */
+    private fun updatePosterFade() {
+        if (!gridMode) {
+            binding.posterFadeTop.isVisible = false
+            binding.posterFadeBottom.isVisible = false
+            return
+        }
+        val manager = binding.railPosters.layoutManager as? GridLayoutManager
+        if (manager == null) {
+            binding.posterFadeTop.isVisible = false
+            binding.posterFadeBottom.isVisible = false
+            return
+        }
+
+        // 顶部：第一个可见条目不在行首（上一行被裁剩一截）
+        val first = manager.findFirstVisibleItemPosition()
+        val firstChild = binding.railPosters.findViewHolderForAdapterPosition(first)?.itemView
+        val topRemain = if (first == RecyclerView.NO_POSITION || first % GRID_SPAN == 0) {
+            0
+        } else {
+            (firstChild?.bottom ?: 0).coerceIn(
+                0, resources.getDimensionPixelSize(R.dimen.home_grid_card_h)
+            )
+        }
+        applyFadeHeight(binding.posterFadeTop, topRemain)
+
+        // 底部：最后一个可见条目伸进了底部内边距（下一行冒头）。
+        // 只可能发生在内边距那一段里，所以高度封顶在 padding 上，
+        // 否则最后一行整行都会被当成"溢出"盖掉。
+        val padBottom = resources.getDimensionPixelSize(R.dimen.home_grid_pad_bottom)
+        val viewportBottom = binding.railPosters.height
+        val last = manager.findLastVisibleItemPosition()
+        val lastChild = binding.railPosters.findViewHolderForAdapterPosition(last)?.itemView
+        val overhang = ((lastChild?.bottom ?: 0).coerceAtMost(viewportBottom) -
+            (viewportBottom - padBottom)).coerceIn(0, padBottom)
+        applyFadeHeight(binding.posterFadeBottom, overhang)
+    }
+
+    /** 高度没变就不重设 layoutParams —— 避免「改高度 → 重新布局 → 再改高度」的死循环 */
+    private fun applyFadeHeight(view: View, height: Int) {
+        val shown = height > 0
+        if (view.isVisible != shown) view.isVisible = shown
+        if (!shown) return
+        if (view.layoutParams.height == height) return
+        view.layoutParams = view.layoutParams.apply { this.height = height }
     }
 
     private fun updateCategoryFade() {
@@ -185,20 +342,6 @@ class MainActivity : AppCompatActivity() {
         val scrollX = binding.categoryScroll.scrollX
         binding.categoryFadeLeft.isVisible = scrollX > 1
         binding.categoryFadeRight.isVisible = scrollX < maxScroll - 1
-    }
-
-    private fun syncGridTopPadding() {
-        val headerHeight = binding.header.height
-        if (headerHeight <= 0) return
-        // 留出 14dp：聚焦卡片会放大 7%，贴着顶栏时上半截会被顶栏压住
-        val top = headerHeight + dp(14)
-        if (binding.grid.paddingTop == top) return
-        binding.grid.setPadding(
-            binding.grid.paddingLeft,
-            top,
-            binding.grid.paddingRight,
-            binding.grid.paddingBottom
-        )
     }
 
     override fun onResume() {
@@ -213,7 +356,7 @@ class MainActivity : AppCompatActivity() {
 
         // 从播放页 / 设置页回到海报墙时，原来那张卡可能已经被回收，窗口里就没人拿焦点了，
         // 遥控器会短暂"失灵"。这里补一次，保证回到首页就能直接操作。
-        binding.grid.postDelayed({
+        binding.railContinue.postDelayed({
             if (window.currentFocus == null) focusFirstCard()
         }, 150)
 
@@ -228,7 +371,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        adapter.unregisterAdapterDataObserver(gridFocusObserver)
+        continueAdapter.unregisterAdapterDataObserver(railFocusObserver)
+        posterAdapter.unregisterAdapterDataObserver(railFocusObserver)
         super.onDestroy()
     }
 
@@ -249,41 +393,69 @@ class MainActivity : AppCompatActivity() {
             }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    val focused = binding.grid.findFocus()
-                    if (focused != null) {
-                        val position = binding.grid.getChildAdapterPosition(focused)
-                        if (position != RecyclerView.NO_POSITION && position < GRID_SPAN) {
-                            // 先回到当前选中的分类，找不到就落到最后一个分类
+                    when {
+                        // 海报墙 → 续播行：列号能对上就停在同列，避免「按上跑到第一张」
+                        binding.railPosters.hasFocus() -> {
+                            when {
+                                // 全部页：仍旧回到续播那一条横轨。
+                                // 必须同时判 itemCount —— 没播过任何片子时续播是空轨，
+                                // 之前只判可见性，上键会落进一个没有任何卡片的轨道，焦点卡死。
+                                binding.railContinue.isVisible && continueAdapter.itemCount > 0 ->
+                                    focusRail(binding.railContinue, from = binding.railPosters)
+                                // 分类页网格：先在网格内往上一行，到顶才回分类
+                                gridMode && moveFocusUpOneRow() -> Unit
+                                else -> (chips.firstOrNull { it.isSelected }
+                                    ?: chips.lastOrNull())?.requestFocus()
+                            }
+                            return true
+                        }
+                        // 续播行 → 当前选中的分类
+                        binding.railContinue.hasFocus() -> {
                             val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
                             target?.requestFocus()
                             return true
                         }
-                    }
-                    // 空状态里的主按钮按上：回到当前选中的分类
-                    if (binding.btnOpenAlist.hasFocus()) {
-                        val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
-                        target?.requestFocus()
-                        return true
-                    }
-                    // 顶栏已是最上沿：分类和按钮同处一行，按上不再横向跳，避免焦点乱跑
-                    if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
-                        binding.btnHistory.hasFocus()
-                    ) {
-                        return true
+                        // 空状态按上：回到当前选中的分类
+                        binding.empty.hasFocus() -> {
+                            val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
+                            target?.requestFocus()
+                            return true
+                        }
+                        // 分类在顶栏、入口按钮也在顶栏：按上说「不再横向跳」其实把
+                        // 历史/家长两个入口锁死了 —— 真机上从海报墙一路按上来，
+                        // 焦点只会停在分类上，家长根本进不去。这里改成上键落到入口行。
+                        chips.any { it.hasFocus() } -> {
+                            binding.btnHistory.requestFocus()
+                            return true
+                        }
+                        binding.btnParent.hasFocus() || binding.btnHistory.hasFocus() -> {
+                            // 入口行已经是最上沿，不再往上跑
+                            return true
+                        }
                     }
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (chips.any { it.hasFocus() } || binding.btnParent.hasFocus() ||
-                        binding.btnHistory.hasFocus()
-                    ) {
-                        if (binding.empty.isVisible && binding.btnOpenAlist.isVisible) {
-                            // 空库时没有卡片可去，落到空状态里的主按钮，别让焦点悬空
-                            binding.btnOpenAlist.requestFocus()
-                        } else {
-                            focusFirstCard()
+                    when {
+                        binding.btnParent.hasFocus() || binding.btnHistory.hasFocus() -> {
+                            // 从入口行下来先回到分类，别一步跳到卡片（分类是第一层筛选）
+                            val target = chips.firstOrNull { it.isSelected } ?: chips.firstOrNull()
+                            target?.requestFocus()
+                            return true
                         }
-                        return true
+                        chips.any { it.hasFocus() } -> {
+                            if (binding.empty.isVisible) {
+                                // 空库时没有卡片可去，焦点落到空状态本身，别让遥控器悬空
+                                binding.empty.requestFocus()
+                            } else {
+                                focusFirstCard()
+                            }
+                            return true
+                        }
+                        binding.railContinue.hasFocus() -> {
+                            focusRail(binding.railPosters, from = binding.railContinue)
+                            return true
+                        }
                     }
                 }
             }
@@ -301,17 +473,101 @@ class MainActivity : AppCompatActivity() {
      */
     private fun restateInitialFocus() {
         if (userNavigated) return
-        val focused = binding.grid.findFocus()
-        if (focused != null && binding.grid.getChildAdapterPosition(focused) == 0) return
-        binding.grid.postDelayed({ if (!userNavigated) focusFirstCard() }, 200)
+        val rail = when {
+            binding.railContinue.hasFocus() -> binding.railContinue
+            binding.railPosters.hasFocus() -> binding.railPosters
+            else -> null
+        }
+        if (rail != null) {
+            val focused = rail.findFocus()
+            if (focused != null && rail.getChildAdapterPosition(focused) == 0) return
+        }
+        binding.railContinue.postDelayed({ if (!userNavigated) focusFirstCard() }, 200)
     }
 
-    /** 首页第一可操作项：列表 position 0（续播卡或第一张海报卡） */
+    /** 首页第一可操作项：优先续播行第一张，没有续播再落到海报行 */
     private fun focusFirstCard() {
-        adapter.requestFocusOnFirstItem()
-        binding.grid.post {
-            binding.grid.scrollToPosition(0)
-            binding.grid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+        if ((continueAdapter.itemCount) > 0) {
+            focusRail(binding.railContinue)
+        } else {
+            focusRail(binding.railPosters)
+        }
+    }
+
+    /**
+     * 网格模式下把焦点往上挪一行。已经在第一行（或不在网格里）返回 false，
+     * 由调用方决定是回分类芯片还是不动。
+     *
+     * 不用 focusSearch(FOCUS_UP)：RecyclerView 在行首找不到目标时会把搜索委托给父容器，
+     * 实测从第二行按上直接跳到了顶栏的「历史」，跳过了第一行。
+     */
+    private fun moveFocusUpOneRow(): Boolean {
+        val focused = binding.railPosters.findFocus() ?: return false
+        val position = binding.railPosters.getChildAdapterPosition(focused)
+        if (position == RecyclerView.NO_POSITION || position < GRID_SPAN) return false
+        val target = binding.railPosters
+            .findViewHolderForAdapterPosition(position - GRID_SPAN)?.itemView
+            ?: return false
+        return target.requestFocus()
+    }
+
+    /**
+     * 把焦点搬到某一排的第 [index] 张（默认第 0 张）。
+     *
+     * 横向 RecyclerView 里换行时，固件自己的一维寻焦经常「原地不动」——尤其是目标排的
+     * 第 0 张还没 attach 的时候。这里显式 scrollToPosition + 取 ViewHolder 再 request，
+     * 取不到就退到已 attach 的第一个子 View，保证按键一定有反馈。
+     */
+    private fun focusRail(
+        target: RecyclerView,
+        from: RecyclerView? = null,
+        index: Int = 0
+    ) {
+        val count = target.adapter?.itemCount ?: 0
+        if (count == 0) return
+        // 上下换排时尽量停在同列，5 张换到 7 张也不会跳回最左
+        val wanted = if (from != null) {
+            val focused = from.findFocus()
+            val pos = if (focused != null) from.getChildAdapterPosition(focused) else 0
+            pos.coerceIn(0, count - 1)
+        } else {
+            index.coerceIn(0, count - 1)
+        }
+        target.scrollToPosition(wanted)
+        focusRailPosition(target, wanted)
+    }
+
+    /**
+     * 把焦点落到轨道第 [position] 张卡上。
+     *
+     * [RecyclerView.Adapter.submitList] 的 diff 是异步的：分类刚切完、或者多季刚折叠完
+     * 就 requestFocus，轨道里还没有子 View，`findViewHolderForAdapterPosition` 返回 null，
+     * 焦点就留在原来那一行 —— 实机表现是「按上/下没反应」（续播行按 DOWN 下不到推荐行
+     * 就是这个原因）。这里每 [FOCUS_RETRY_MS] 重试一次，直到卡片真的挂上。
+     *
+     * [anchor] 是发起这次落焦时的焦点：只有焦点还停在原处才允许落位。
+     * 用「当前焦点是否还是它」判断，而不是「目标轨道是否已聚焦」——
+     * 后者会把「从分类胶囊显式下移到卡片」这种正常转移误判成抢焦点而放弃。
+     */
+    private fun focusRailPosition(
+        target: RecyclerView,
+        position: Int,
+        anchor: android.view.View? = currentFocus,
+        retries: Int = 0
+    ) {
+        target.post {
+            val view = target.findViewHolderForAdapterPosition(position)?.itemView
+            when {
+                view == null -> if (retries < FOCUS_RETRY_MAX) {
+                    target.postDelayed(
+                        { focusRailPosition(target, position, anchor, retries + 1) },
+                        FOCUS_RETRY_MS
+                    )
+                }
+                // 焦点已经被别处接手（用户又按回去了，或别的请求成功了）：不抢
+                currentFocus !== anchor -> Unit
+                else -> view.requestFocus()
+            }
         }
     }
 
@@ -347,27 +603,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 「继续观看」：最近播过、看过一点、没看完的那一条。
-     * 它就是列表的第一张卡，所以数据一变直接重排列表即可。
+     * 收藏合集：首页「为你推荐」只摆家长收藏过的那几部。
+     *
+     * 这里只收 id 集合，不合集成本体 —— 合集内容、排序、封面都继续走
+     * [observeCollections] 那一条流，两条流各自成序的话，同一部片在两个列表里
+     * 的位置会不一样，孩子会以为收藏了一份「副本」。
+     */
+    private fun observeFavorites() {
+        lifecycleScope.launch {
+            ServiceLocator.repository.observeFavorites().collect { list ->
+                val ids = list.map { it.id }.toSet()
+                if (ids == favoriteIds) return@collect
+                favoriteIds = ids
+                applyFilter()
+            }
+        }
+    }
+
+    /**
+     * 「继续观看」整排：每个合集只取最近看的那一集，最多 5 部（PS-01 上排）。
+     * 与海报行分开做流：两排的数据源不同，落库频率也不同。
      */
     private fun observeResume() {
         lifecycleScope.launch {
-            ServiceLocator.repository.observeResume().collect { item ->
-                val signature = item?.let {
-                    "${it.media.id}|${it.media.positionMs / 5_000}|${it.media.posterPath}|${it.collectionPoster}"
-                }.orEmpty()
-                val changed = item?.media?.id != resumeItem?.media?.id
-                resumeItem = item
+            ServiceLocator.repository.observeResumeList().collect { list ->
+                val signature = list.joinToString("|") {
+                    "${it.media.id}:${it.media.positionMs / 5_000}:${it.media.posterPath}:${it.collectionPoster}"
+                }
+                val changed = list.map { it.media.id } != resumeItems.map { it.media.id }
+                resumeItems = list
                 when {
                     changed -> {
                         resumeSignature = signature
                         applyFilter()
                     }
-                    // 进度/封面变了才刷第一张卡。这里原来无条件 notifyItemChanged(0)，
-                    // 而媒体表在刮削时几乎每秒都在写，等于让第一张卡不停重建、画面一直闪。
+                    // 进度变了只刷这一排，不重建海报行 —— 刮削时媒体表几乎每秒都在写，
+                    // 整页 submitList 会让两排封面一起闪。
                     signature != resumeSignature -> {
                         resumeSignature = signature
-                        if (selectedCategory == null && visibleCount > 0) adapter.notifyItemChanged(0)
+                        if (selectedCategory == null) {
+                            continueAdapter.notifyItemRangeChanged(0, continueAdapter.itemCount)
+                        }
                     }
                 }
             }
@@ -399,15 +675,9 @@ class MainActivity : AppCompatActivity() {
         chips.clear()
 
         val entries = mutableListOf<String?>(null)
-        if (LAYOUT_TEST_MANY_CHIPS) {
-            // 临时：模拟 9 个分类，验证"分类很多时不会挤掉右侧按钮"
-            listOf("儿歌童谣", "动画卡通", "英语启蒙", "数学认知", "科普认知", "睡前故事", "其他", "未分类")
-                .forEach { entries.add(it) }
-        } else {
-            // 分类来自目录结构（<根>/<分类>/<合集>），按固定顺序优先、自定义分类居后排列
-            CategoryClassifier.order(present).forEach { entries.add(it) }
-            if (hasUncategorized) entries.add(UNCATEGORIZED)
-        }
+        // 分类来自目录结构（<根>/<分类>/<合集>），按固定顺序优先、自定义分类居后排列
+        CategoryClassifier.order(present).forEach { entries.add(it) }
+        if (hasUncategorized) entries.add(UNCATEGORIZED)
 
         entries.forEach { category ->
             val chip = buildChip(category)
@@ -418,6 +688,11 @@ class MainActivity : AppCompatActivity() {
         focusedLabel?.let { label ->
             chips.firstOrNull { it.text.toString() == label }?.requestFocus()
         }
+        // 反过来：从顶部入口按下来也要落在第一个芯片上，不能掉到海报墙里跳过分类
+        chips.firstOrNull()?.id?.let { firstChipId ->
+            binding.btnHistory.nextFocusDownId = firstChipId
+            binding.btnParent.nextFocusDownId = firstChipId
+        }
         // 分类数量变了，内容宽度也变了，重新判断两端渐隐
         binding.categoryScroll.post { updateCategoryFade() }
     }
@@ -426,9 +701,14 @@ class MainActivity : AppCompatActivity() {
         val label = category ?: "全部"
         val chip = TextView(this).apply {
             text = label
-            textSize = 15f
+            id = View.generateViewId()
+            // 稿面 16sp 在 3 米外太小（遥控器停在哪个分类都看不清），按 +30% 放到 21sp
+            textSize = 27f
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(40), 0, dp(40), 0)
+            minHeight = resources.getDimensionPixelSize(R.dimen.home_chip_h)
+            minWidth = 0
+            includeFontPadding = false
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip)
             isFocusable = true
             isClickable = true
@@ -436,31 +716,39 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(12) }
+            ).apply { marginEnd = dp(16) }
+            // 芯片在横向滚动容器里，框架自己的一维搜索出不去（上键会停在原地），
+            // 顶部两个入口就成了「进得去回不来的死区」。这里把上下出口显式钉死。
+            nextFocusUpId = R.id.btn_history
+            nextFocusDownId = R.id.rail_continue
         }
         paintChip(chip)
         chip.setOnClickListener { selectCategory(category) }
-        chip.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-            view.animate().scaleX(if (hasFocus) 1.06f else 1f)
-                .scaleY(if (hasFocus) 1.06f else 1f).setDuration(110).start()
-            paintChip(view as TextView)
-        }
+        /*
+         * 分类胶囊不放大（scale = 1f）。
+         * 芯片是整数像素对齐的横向控件，放大 1.04 后上下两条 2px 描边会落在半个像素上，
+         * 渲染成 1px 半透明线 —— 看起来就是「聚焦框被削掉一半」。
+         * 焦点反馈由金描边 + 8dp 光晕 + 底色变化承担，已经够明显。
+         */
+        FocusFx.attach(chip, scale = 1f) { paintChip(chip) }
         return chip
     }
 
     private fun paintChip(chip: TextView) {
         val focused = chip.hasFocus()
+        // 选中态是暖金实底，字必须转深色（稿面 .chip.on 用 text_on_brand）
         chip.setTextColor(
             ContextCompat.getColor(
                 this,
                 when {
-                    focused -> R.color.text_primary
-                    chip.isSelected -> R.color.accent
-                    else -> R.color.text_secondary
+                    chip.isSelected -> R.color.text_on_brand
+                    focused -> R.color.text_1
+                    else -> R.color.text_2
                 }
             )
         )
-        chip.setTypeface(null, if (focused || chip.isSelected) Typeface.BOLD else Typeface.NORMAL)
+        // 稿面芯片字重统一 400，选中靠底色区分，不再叠一层加粗
+        chip.setTypeface(null, Typeface.NORMAL)
     }
 
     private fun selectCategory(category: String?) {
@@ -478,24 +766,65 @@ class MainActivity : AppCompatActivity() {
             UNCATEGORIZED -> allCollections.filter { it.collection.category.isNullOrBlank() }
             else -> allCollections.filter { it.collection.category == category }
         }
-        // 续播卡排在列表最前面，只出现在「全部」下；切到具体分类时让位给海报墙
-        val items = mutableListOf<HomeItem>()
-        resumeItem?.takeIf { selectedCategory == null }?.let { items.add(HomeItem.Resume(it)) }
+
+        // 上排「继续观看」：只在「全部」下出现；切到具体分类时整排让位
+        val showContinue = selectedCategory == null
+        val continueList = if (showContinue) resumeItems else emptyList()
+        continueAdapter.submitList(continueList)
+        binding.secContinueMore.setTextOrGone(
+            if (continueList.isEmpty()) {
+                getString(R.string.home_section_continue_empty)
+            } else {
+                getString(R.string.home_section_continue_more, continueList.size)
+            }
+        )
 
         /*
-         * 分季剧折叠：汪汪队十季散在墙上就是十张几乎一样的卡，孩子要自己记住看到第几季。
+         * 分类筛选后上排（标题 + 卡片行）与推荐标题行一起收起：
+         * 分类页的定位是"翻完这一类"，标题行只剩右侧一行小字、左边全是空白，
+         * 视觉上像塌了一块；干脆整行拿掉，把高度让给网格——卡片能做得更大。
+         */
+        binding.secContinue.isVisible = showContinue
+        binding.railContinue.isVisible = showContinue
+        binding.secRecommend.isVisible = showContinue
+        binding.content.gravity = Gravity.TOP
+        // 上排藏起来时，芯片按"下"不能再指向看不见的续播行，否则焦点会直接掉出屏幕
+        val downRail = if (showContinue) R.id.rail_continue else R.id.rail_posters
+        chips.forEach { it.nextFocusDownId = downRail }
+
+        // 全部页 = 单行横滚；分类页 = 两行网格、纵向滚动
+        applyPosterLayout(grid = !showContinue)
+
+        /*
+         * 下排「为你推荐」= 家长收藏的合集。
+         *
+         * 一部都没收藏时退回全部（而不是留一面空墙）：收藏是「挑过的书单」，
+         * 还没挑的时候孩子仍需从整个库里选；一旦收了第一部，这一排就只留收藏，
+         * 再往下翻分类页仍是完整分类浏览（那一页的定位是「翻完这一类」）。
+         */
+        val favoritesOnly = selectedCategory == null && favoriteIds.isNotEmpty()
+        val recommendSource = if (favoritesOnly) {
+            filtered.filter { it.collection.id in favoriteIds }
+        } else {
+            filtered
+        }
+
+        /*
+         * 分季剧折叠成一张。
+         * 汪汪队十季散在墙上就是十张几乎一样的卡，孩子要自己记住看到第几季。
          * 同系列的季合成一张，位置取该系列第一次出现的地方；只有一季的剧不折叠，
          * 免得「第1季」这个信息从卡名上消失。
          */
+        val items = mutableListOf<HomeItem>()
         val emitted = HashSet<String>()
-        filtered.forEach { entry ->
+        recommendSource.forEach { entry ->
             val series = entry.collection.seriesTitle?.takeIf { it.isNotBlank() }
             if (series == null) {
                 items.add(HomeItem.Collection(entry))
                 return@forEach
             }
             if (!emitted.add(series)) return@forEach
-            val group = filtered
+            val group = recommendSource
                 .filter { it.collection.seriesTitle == series }
                 .sortedBy { it.collection.season ?: Int.MAX_VALUE }
             if (group.size >= 2) {
@@ -504,9 +833,21 @@ class MainActivity : AppCompatActivity() {
                 items.add(HomeItem.Collection(entry))
             }
         }
+        posterAdapter.submitList(items)
 
-        visibleCount = items.size
-        adapter.submitList(items)
+        // 右侧小字只在全部页显示：分类页标题行已整行收起
+        binding.secRecommendMore.setTextOrGone(
+            when {
+                !showContinue -> null
+                favoritesOnly -> getString(R.string.home_section_favorite_more, items.size)
+                else -> getString(R.string.home_section_recommend_more)
+            }
+        )
+
+        visibleCount = continueList.size + items.size
+        // 统计口径数「推荐区有几部」：同一部剧的多季折成一张后，
+        // 再说「共 3 部」而墙上是 2 张，家长会以为丢了一部
+        cardCount = items.size
         updateEmpty()
         refreshStatus()
     }
@@ -519,17 +860,16 @@ class MainActivity : AppCompatActivity() {
                 refreshStatus()
                 if (state is ScanState.Done) {
                     scannedOnce = true
-                    ServiceLocator.scraper.scrapeAsync()
                 }
             }
         }
     }
 
-    /** 刮削进度显示在首页状态栏，否则家长会以为"没在刮" */
-    private fun observeScrapeProgress() {
+    /** 封面生成进度显示在首页状态栏，否则家长会以为"没在跑" */
+    private fun observeCoverProgress() {
         lifecycleScope.launch {
-            ServiceLocator.scraper.progress.collect { progress ->
-                scrapeProgress = progress
+            ServiceLocator.coverGenerator.progress.collect { progress ->
+                coverProgress = progress
                 refreshStatus()
             }
         }
@@ -543,38 +883,60 @@ class MainActivity : AppCompatActivity() {
         val state = scanState
         val show = visibleCount == 0 && state !is ScanState.Scanning
         binding.empty.isVisible = show
-        // 列表里没有可选的卡片时，"方向键选择 · OK 进入合集"这句提示反而误导，先藏起来
-        binding.hint.isVisible = visibleCount > 0
+        // 列表里没有可选的卡片时，"方向键选择 · OK 进入合集"这句提示反而误导，先藏起来。
+        // 分类页也藏：网格已经铺到底，底部再压一行字会盖住最后一排卡，
+        // 操作提示改由推荐标题右侧的「N 部 · 上下键翻页」承担。
+        binding.hint.isVisible = visibleCount > 0 && selectedCategory == null
         if (!show) return
         when {
             state is ScanState.NoStorage -> {
                 binding.emptyTitle.setText(R.string.empty_title_no_usb)
                 binding.emptyNote.setText(R.string.empty_note_no_usb)
-                binding.btnOpenAlist.isVisible = true
             }
             allCollections.isEmpty() -> {
                 binding.emptyTitle.setText(R.string.empty_title)
                 binding.emptyNote.setText(R.string.empty_note)
-                binding.btnOpenAlist.isVisible = true
             }
             else -> {
-                // 只是这个分类没内容，去网盘也帮不上忙，把按钮收起来
                 binding.emptyTitle.setText(R.string.empty_title_filter)
                 binding.emptyNote.setText(R.string.empty_note_filter)
-                binding.btnOpenAlist.isVisible = false
             }
         }
     }
 
     private fun refreshStatus() {
-        val scraping = scrapeProgress
+        val covering = coverProgress
         val state = scanState
-        // 没插 U 盘时，中间的空状态已经说清楚了，底部状态条不再重复一遍
-        binding.status.isVisible = !(state is ScanState.NoStorage && !scraping.running)
+        /*
+         * 设计稿（PS-01）底栏只有一行左侧提示，没有状态胶囊。
+         * 扫描/封面生成这类"正在发生"的状态还是要说，但只在这时候出现：
+         * 静置时整页与稿子一致，家长也只在真扫描时看到进度。
+         * 扫描完成后的统计再留 4 秒给家长核对，然后自动退场。
+         */
+        val active = covering.running || state is ScanState.Scanning || state is ScanState.Failed
+        when {
+            active -> binding.status.isVisible = true
+            state is ScanState.Done -> {
+                // 刚扫完：留 4 秒给家长核对"共几部 / 几个文件"，然后自动退场。
+                // 分类页不显示：那里已经用「N 部 · 上下键翻页」说清了数量，
+                // 这一行会压在网格最后一排卡上。
+                if (selectedCategory != null) {
+                    binding.status.isVisible = false
+                    return
+                }
+                binding.status.isVisible = true
+                statusHideHandler.removeCallbacks(statusHide)
+                statusHideHandler.postDelayed(statusHide, STATUS_LINGER_MS)
+            }
+            else -> {
+                binding.status.isVisible = false
+                return
+            }
+        }
+
         binding.status.text = when {
-            scraping.running -> {
-                val suffix = if (scraping.source.isNotBlank()) " · ${scraping.source}" else ""
-                "正在生成封面 ${scraping.done}/${scraping.total}（${scraping.current}）$suffix"
+            covering.running -> {
+                "正在生成封面 ${covering.done}/${covering.total}（${covering.current}）"
             }
 
             else -> when (state) {
@@ -582,13 +944,16 @@ class MainActivity : AppCompatActivity() {
                 is ScanState.NoStorage -> getString(R.string.status_no_usb)
                 is ScanState.Failed -> "扫描失败：${state.message}"
                 is ScanState.Done -> buildString {
-                    append("共 $collectionCount 个合集 / ${state.found} 个文件")
+                    append("共 $cardCount 部 · ${state.found} 个文件")
                     if (state.skipped > 0) append(" · 跳过 ${state.skipped} 个无法读取的文件")
                 }
-                ScanState.Idle -> "共 $collectionCount 个合集"
+                ScanState.Idle -> "共 $cardCount 部"
             }
         }
     }
+
+    private val statusHide = Runnable { binding.status.isVisible = false }
+    private val statusHideHandler = Handler(Looper.getMainLooper())
 
     private fun scanIfEmpty() {
         if (scannedOnce) return
@@ -639,13 +1004,25 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
-        private const val GRID_SPAN = 4
         private const val UNCATEGORIZED = "未分类"
+
+        /**
+         * 分类页网格的列数。
+         * 7 × 240 + 6 × 24 = 1824，正好等于 1920 两侧各扣 48 安全区，
+         * 不会出现第 8 列只剩半张卡的尴尬空当。
+         */
+        private const val GRID_SPAN = 7
 
         /** 等休息状态算完再决定要不要直进直播 */
         private const val AUTO_START_DELAY_MS = 600L
-        // 临时开关：模拟 9 个分类，验证顶栏按钮不被挤掉；验证完置回 false
-        private const val LAYOUT_TEST_MANY_CHIPS = false
+
+        /** 扫描完成后统计行在底部停留多久（之后整页与设计稿静帧一致） */
+        private const val STATUS_LINGER_MS = 4_000L
+
+        /** 轨道落焦重试：diff 提交与子 View 挂载之间有几十毫秒空窗 */
+        private const val FOCUS_RETRY_MS = 60L
+        private const val FOCUS_RETRY_MAX = 12
+
         @Volatile private var welcomed = false
     }
 }

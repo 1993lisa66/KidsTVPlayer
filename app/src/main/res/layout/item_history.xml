@@ -1,120 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    历史页的一张卡：外框、圆角、封面尺寸、文字排版全部照抄首页 item_collection，
-    所以历史页看起来就是"同一面海报墙，只是换了筛选条件"。
+    历史页的一行（稿面 .hi-row）：84 高、4dp 圆角、内边距 0/24，行内间距 24。
 
-    与原单列横条相比的改动：封面 176x99 → 200x112（与海报墙同尺寸），
-    正文压到三行（标题 / 剧名·集号 / 进度+时间），一屏能看到 12 条而不是 6 条。
+    与上一版（200×112 海报卡 + 三行文案）相比，这一版把「看过什么 / 看到哪 / 什么时候」
+    摊平成一条横线，眼睛从左扫到右就能读完；封面只做识别，不再占据半屏。
+    已看完不再盖角标 —— 进度条拉满 + 文案「已看完」已经说清楚了，
+    角标会压在封面上挡画面。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_card"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/hi_row_h"
+    android:layout_marginBottom="@dimen/hi_row_gap"
+    android:background="@drawable/bg_history_row"
     android:clickable="true"
     android:clipChildren="false"
-    android:clipToOutline="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
-    android:foreground="@drawable/bg_card_frame"
-    android:orientation="vertical">
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/hi_row_pad_h"
+    android:paddingEnd="@dimen/hi_row_pad_h">
 
+    <!-- 缩略图：外层负责圆角裁剪（clipToOutline 取自 bg_history_thumb 的 shape outline） -->
     <FrameLayout
-        android:layout_width="200dp"
-        android:layout_height="112dp">
+        android:layout_width="@dimen/hi_thumb_w"
+        android:layout_height="@dimen/hi_thumb_h"
+        android:background="@drawable/bg_history_thumb"
+        android:clipToOutline="true">
 
-        <com.kidstv.player.ui.widget.RoundedTopImageView
+        <ImageView
             android:id="@+id/poster"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_poster"
+            android:background="@drawable/bg_history_thumb"
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
+    </FrameLayout>
 
-        <!-- 看完的集在封面上盖一个角标，一眼能分出「看完的」和「没看完的」 -->
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="@dimen/hi_title_w"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/hi_gap"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/text_1"
+        android:textSize="@dimen/text_history_row" />
+
+    <!-- 进度列：文案 + 6dp 进度条（稿面 460 宽，条不随窗口伸缩） -->
+    <LinearLayout
+        android:layout_width="@dimen/hi_prog_w"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/hi_gap"
+        android:orientation="vertical">
+
         <TextView
-            android:id="@+id/finished"
-            android:layout_width="wrap_content"
+            android:id="@+id/meta"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="start|top"
-            android:layout_marginStart="8dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_badge_accent"
-            android:paddingStart="8dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="3dp"
-            android:text="@string/history_finished"
-            android:textColor="@color/text_on_accent"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/text_dim"
+            android:textSize="@dimen/text_caption" />
 
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="3dp"
-            android:layout_gravity="bottom"
+            android:layout_height="@dimen/hi_prog_bar_h"
+            android:layout_marginTop="@dimen/hi_prog_bar_top"
             android:max="100"
             android:progressDrawable="@drawable/bg_progress_resume" />
-    </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="200dp"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="12dp">
-
-        <!-- 单行标题：历史里的标题是「集名」不是「合集名」，本来就短；
-             留两行会在只有一行时撑出一块空白，把副标题推得很远 -->
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/subtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_dim"
-            android:textSize="12sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/meta"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/playedAt"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:maxLines="1"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-        </LinearLayout>
     </LinearLayout>
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
+    <!-- 「今天 19:24」/「昨天 20:11」/「11 月 6 日」 -->
+    <TextView
+        android:id="@+id/playedAt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/hi_gap"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/text_dim"
+        android:textSize="@dimen/text_body" />
+
+    <ImageView
+        android:id="@+id/delete"
+        android:layout_width="@dimen/hi_del_size"
+        android:layout_height="@dimen/hi_del_size"
+        android:layout_marginStart="@dimen/space_4"
+        android:background="@drawable/bg_delete_key"
+        android:clickable="true"
+        android:contentDescription="@string/history_delete_ok"
+        android:focusable="true"
+        android:padding="@dimen/hi_del_pad"
+        android:src="@drawable/ic_delete"
+        android:tint="@color/icon_tint" />
 </LinearLayout>

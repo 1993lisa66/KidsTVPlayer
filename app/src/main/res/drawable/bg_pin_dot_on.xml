@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 已输入的密码点：暖金实心 14px 圆 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/brand" />
+    <size
+        android:width="14dp"
+        android:height="14dp" />
+</shape>

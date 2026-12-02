@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 图标着色：随按钮焦点在深色/浅色之间切换 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="@color/text_on_accent" />
+    <item android:state_focused="true" android:color="@color/text_on_brand" />
     <item android:color="@color/text_secondary" />
 </selector>

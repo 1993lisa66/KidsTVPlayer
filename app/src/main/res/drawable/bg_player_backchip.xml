@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    播放器顶部返回键（稿面 .backbtn）：56×56、layer-surface 实底、圆角 4。
+    与底部控制条的次要键（layer-raised）差一档——它浮在画面上，
+    用更实一点的面色把「这是一颗键」说清楚。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/layer_surface" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 集号角标：设计稿 hcard .badge = rgba(10,14,26,.78) + 4px 圆角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#C70A0E1A" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 旧图标名 → 新图标别名：布局/代码里的引用不用改，视觉一次替换到位 -->
+<resources>
+    <item name="ic_heart_outline" type="drawable">@drawable/ic_heart</item>
+    <item name="ic_play_circle" type="drawable">@drawable/ic_play_filled</item>
+</resources>

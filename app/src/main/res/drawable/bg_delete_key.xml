@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    历史行的删除键（稿面 .hi-del）：56×56、layer_surface 实底。
+    聚焦时整键暖金 —— 与其他顶栏 / 行内小按钮同一套「整块变色」反馈，
+    图标颜色由 @color/icon_tint 跟着变深。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_surface" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+</selector>

@@ -2,6 +2,6 @@
 <!-- 列表条目左侧的图标方块底 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#1C2438" />
-    <corners android:radius="12dp" />
+    <solid android:color="@color/layer_surface" />
+    <corners android:radius="@dimen/radius_unified" />
 </shape>

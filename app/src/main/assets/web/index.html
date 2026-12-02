@@ -150,18 +150,6 @@
   </div>
 
   <div class="card">
-    <h2>TMDB 刮削 <span class="tag" id="tmdbTag">未配置</span></h2>
-    <label>API Key</label>
-    <input type="text" id="tmdbKey" placeholder="填 TMDB v3 API Key，留空则只用视频截帧做封面" autocomplete="off">
-    <label>代理地址（可选，形如 https://api.themoviedb.org 或者反代域名）</label>
-    <input type="text" id="tmdbProxy" placeholder="留空走官方地址">
-    <div class="grid-btns">
-      <button onclick="saveTmdb()">保存 Key</button>
-      <button onclick="runAction('verifyTmdb')">验证 Key</button>
-    </div>
-  </div>
-
-  <div class="card">
     <h2>家长 PIN <span class="tag">电视端进入设置用</span></h2>
     <label>4 位数字</label>
     <input type="password" id="pin" inputmode="numeric" maxlength="4" placeholder="••••">
@@ -170,9 +158,10 @@
 
   <div class="card">
     <h2>媒体目录</h2>
-    <label>扫描根目录（每行一个，留空=自动扫描 U 盘根目录）</label>
-    <textarea id="roots" placeholder="/storage/6AE0-989D"></textarea>
+    <label>扫描根目录（每行一个存储根，自动在其下找 KidsTV 目录；可留空）</label>
+    <textarea id="roots" placeholder="/sdcard&#10;/storage/6AE0-989D"></textarea>
     <div class="muted" id="mounts" style="margin-top:8px"></div>
+    <div class="muted" style="margin-top:6px">插入带 KidsTV 目录的 U 盘会自动识别，无需改这里。</div>
     <div class="grid-btns">
       <button onclick="fillMount()">填入检测到的目录</button>
       <button onclick="saveRoots()">保存目录</button>
@@ -271,7 +260,7 @@
   </div>
 
   <div class="card">
-    <h2>分类 <span class="tag">刮削完成后自动打标，可手动改</span></h2>
+    <h2>分类 <span class="tag">目录结构自动打标，改完回写 tvshow.nfo</span></h2>
     <div style="max-height:420px;overflow:auto;margin-top:6px">
       <table>
         <thead><tr><th>合集</th><th style="width:44px"></th><th>分类</th></tr></thead>
@@ -288,12 +277,11 @@
     <h2>操作</h2>
     <div class="grid-btns">
       <button onclick="runAction('scan')">重新扫描媒体库</button>
-      <button onclick="runAction('scrape')">继续生成封面</button>
-      <button onclick="runAction('rescrape')">全部重新刮削</button>
+      <button onclick="runAction('cover')">生成缺失封面</button>
       <button class="warn" onclick="runAction('resetToday')">重置今日计时</button>
     </div>
     <div class="muted" style="margin-top:10px">
-      重置今日计时会把"今日已看"和"本轮已看"都清零，并解除当前的休息锁定。
+      封面会从每个合集文件夹里读取 poster.jpg / 同名 -thumb.jpg，缺的用视频截帧生成并回写文件夹；重置今日计时会把"今日已看"和"本轮已看"都清零，并解除当前的休息锁定。
     </div>
     <div class="actions">
       <button class="ghost" onclick="newCode()">重新生成访问码</button>
@@ -398,12 +386,12 @@ function render(d) {
   }[scan.state] || scan.state;
   $('stScan').textContent = scanText;
 
-  const sc = d.scrape;
-  if (sc.running) {
+  const sc = d.cover || d.scrape;
+  if (sc && sc.running) {
     $('stScrape').textContent = `${sc.done}/${sc.total}${sc.current ? '（' + sc.current.slice(0, 12) + '）' : ''}`;
     $('scrapeBar').style.width = sc.total ? Math.round(sc.done * 100 / sc.total) + '%' : '0%';
   } else {
-    $('stScrape').textContent = sc.total ? `空闲（上次 ${sc.total} 条）` : '空闲';
+    $('stScrape').textContent = sc && sc.total ? `空闲（上次 ${sc.total} 条）` : '空闲';
     $('scrapeBar').style.width = '0%';
   }
 
@@ -419,12 +407,12 @@ function render(d) {
     $('extraMinutes').value = c.extraMinutes;
     $('cooldownSec').value = c.cooldownSec;
     $('difficulty').value = String(c.difficulty);
-    $('tmdbTag').textContent = d.tmdb.configured ? '已配置' : '未配置';
-    $('tmdbProxy').value = d.tmdb.proxy || '';
     $('roots').value = (d.roots || []).join('\n');
-    $('mounts').textContent = (d.mounts && d.mounts.length)
-      ? '检测到：' + d.mounts.join('  ')
-      : '未检测到额外挂载点';
+    $('mounts').textContent = (d.scanRoots && d.scanRoots.length)
+      ? '正在扫描：' + d.scanRoots.join('  ')
+      : ((d.mounts && d.mounts.length)
+        ? '检测到挂载点：' + d.mounts.join('  ') + '（其下还没有 KidsTV 目录）'
+        : '未检测到 U 盘');
   }
   renderSource(d);
   renderLive(d);
@@ -750,12 +738,6 @@ async function saveConfig() {
   };
   const r = await api('/api/config', form);
   toast(r.ok ? '观看时间已保存' : (r.error || '保存失败'), !r.ok);
-  refresh();
-}
-
-async function saveTmdb() {
-  const r = await api('/api/tmdb', { key: $('tmdbKey').value.trim(), proxy: $('tmdbProxy').value.trim() });
-  toast(r.ok ? 'Key 已保存' : (r.error || '保存失败'), !r.ok);
   refresh();
 }
 

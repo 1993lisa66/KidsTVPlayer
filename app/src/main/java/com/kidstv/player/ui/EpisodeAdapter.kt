@@ -55,12 +55,7 @@ class EpisodeAdapter(
                 onLongClick(item)
                 true
             }
-            binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                view.animate().scaleX(if (hasFocus) 1.02f else 1f)
-                    .scaleY(if (hasFocus) 1.02f else 1f)
-                    .setDuration(110)
-                    .start()
-            }
+            FocusFx.attach(binding.root)
         }
     }
 

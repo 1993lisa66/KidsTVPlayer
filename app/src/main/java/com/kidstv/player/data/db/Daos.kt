@@ -16,21 +16,29 @@ interface CollectionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(collections: List<CollectionEntity>)
 
+    /**
+     * 首页专用：只给本地视频的合集。
+     *
+     * 网盘同步进来的条目路径是 `alist://...`，家长从「家长 → 网盘」里进，
+     * 不参与首页分类 tab / 推荐 / 续播，连连接目录名也不在 tab 上露面。
+     */
     @Query(
         """
         SELECT c.*, (
             SELECT COUNT(*) FROM media_item m
             WHERE m.collectionId = c.id AND m.offline = 0
+              AND m.filePath NOT LIKE 'alist://%'
         ) AS itemCount
         FROM collection c
         WHERE (
             SELECT COUNT(*) FROM media_item m2
             WHERE m2.collectionId = c.id AND m2.offline = 0
+              AND m2.filePath NOT LIKE 'alist://%'
         ) > 0
         ORDER BY c.sortOrder ASC, c.title ASC
         """
     )
-    fun observeAllWithCount(): Flow<List<CollectionWithCount>>
+    fun observeHomeWithCount(): Flow<List<CollectionWithCount>>
 
     /** 网页端一次性拉取用（不需要 Flow） */
     @Query(
@@ -109,6 +117,14 @@ interface CollectionDao {
         """
     )
     suspend fun deleteEmpty()
+
+    /** 收藏 / 取消收藏某一季（收藏挂在合集上，与封面、进度同一层级） */
+    @Query("UPDATE collection SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    /** 收藏的合集，供首页「收藏」分组使用 */
+    @Query("SELECT * FROM collection WHERE favorite = 1 ORDER BY sortOrder ASC, title ASC")
+    fun observeFavorites(): Flow<List<CollectionEntity>>
 }
 
 @Dao
@@ -220,17 +236,6 @@ interface MediaDao {
     @Query("SELECT * FROM media_item WHERE id = :id")
     suspend fun byId(id: Long): MediaItemEntity?
 
-    /**
-     * 待刮削队列：只补在线条目，离线（已拔盘）的不再进队列。
-     *
-     * 判据只有 `scraped = 0`。以前是 `scraped = 0 OR posterPath IS NULL`，
-     * 本意是「上次没刮到封面，下次再试」，但配上网盘库之后代价不对等了：
-     * 没配 TMDB 时每一条远端条目都永远刮不到封面，于是每次启动都要把几千条
-     * 重新跑一遍（每条还带 delay）。要重试走「重新刮削」按钮的 resetScrape 即可。
-     */
-    @Query("SELECT * FROM media_item WHERE scraped = 0 AND offline = 0")
-    suspend fun needScrape(): List<MediaItemEntity>
-
     @Query("SELECT * FROM media_item WHERE collectionId = :collectionId AND offline = 0")
     suspend fun byCollection(collectionId: Long): List<MediaItemEntity>
 
@@ -262,10 +267,6 @@ interface MediaDao {
 
     @Query("UPDATE media_item SET posterPath = :posterPath WHERE id = :id")
     suspend fun updatePoster(id: Long, posterPath: String?)
-
-    /** 强制重刮：把所有条目打回未刮削状态 */
-    @Query("UPDATE media_item SET scraped = 0, posterPath = NULL")
-    suspend fun resetScrape()
 
     /**
      * 扫描阶段不探测编码/时长，扫描结束后由后台补齐。
@@ -360,24 +361,33 @@ interface MediaDao {
     suspend fun resetTailProgress(): Int
 
     /**
-     * 首页「继续观看」：最近播过、看过一点、但还没看完的那一条。
-     * 跳过「看了不到 5 秒」（误点）和「已经看了 95% 以上」（算看完）的，
-     * 这样卡片点进去总有内容可续。用比例而不是固定秒数，短视频（儿歌）也不会被误判。
+     * 首页「继续观看」整排：每个合集只留最近看的那一集，按时间倒序，最多 [limit] 部。
+     *
+     * 稿面写的是「5 部 · 按上次观看时间排序」。直接用 [observeHistory] 取 5 条会
+     * 变成「同一部剧的第 3、4、5、6、7 集」——五张一模一样的封面，家长以为卡了。
+     * 这里按 collectionId 取 MAX(lastPlayedAt) 的那一行来去重（`IS` 而非 `=`，
+     * 才不会漏掉 collectionId 为 NULL 的散片）。
      */
     @Query(
         """
-        SELECT m.*, c.title AS collectionTitle, c.posterPath AS collectionPoster
+        SELECT m.*, COALESCE(NULLIF(c.seriesTitle, ''), c.title) AS collectionTitle,
+               c.posterPath AS collectionPoster
         FROM media_item m
         LEFT JOIN collection c ON c.id = m.collectionId
         WHERE m.offline = 0
+          AND m.filePath NOT LIKE 'alist://%'
           AND m.lastPlayedAt > 0
           AND m.positionMs > 5000
           AND (m.durationMs <= 0 OR m.positionMs < m.durationMs * 95 / 100)
+          AND m.lastPlayedAt = (
+              SELECT MAX(x.lastPlayedAt) FROM media_item x
+              WHERE x.collectionId IS m.collectionId AND x.offline = 0 AND x.lastPlayedAt > 0
+          )
         ORDER BY m.lastPlayedAt DESC
-        LIMIT 1
+        LIMIT :limit
         """
     )
-    fun observeResume(): Flow<ResumeItem?>
+    fun observeResumeList(limit: Int): Flow<List<ResumeItem>>
 
     /**
      * 播放历史：最近播过的 N 条。
@@ -387,10 +397,12 @@ interface MediaDao {
      */
     @Query(
         """
-        SELECT m.*, c.title AS collectionTitle, c.posterPath AS collectionPoster
+        SELECT m.*, COALESCE(NULLIF(c.seriesTitle, ''), c.title) AS collectionTitle,
+               c.posterPath AS collectionPoster
         FROM media_item m
         LEFT JOIN collection c ON c.id = m.collectionId
         WHERE m.offline = 0
+          AND m.filePath NOT LIKE 'alist://%'
           AND m.lastPlayedAt > 0
         ORDER BY m.lastPlayedAt DESC
         LIMIT :limit
@@ -401,6 +413,15 @@ interface MediaDao {
     /** 删一条历史：进度和时间一起清，这条回到「没看过」的状态 */
     @Query("UPDATE media_item SET positionMs = 0, lastPlayedAt = 0 WHERE id = :id")
     suspend fun clearHistory(id: Long)
+
+    /**
+     * 清空全部历史：只清进度字段，不删条目。
+     *
+     * 与 [clearHistory] 同一套语义 —— 海报墙上的内容不能因为「清历史」而消失，
+     * 否则合集里会缺集。返回受影响行数，给界面回一句「清掉了 N 条」。
+     */
+    @Query("UPDATE media_item SET positionMs = 0, lastPlayedAt = 0 WHERE lastPlayedAt > 0")
+    suspend fun clearAllHistory(): Int
 
     /**
      * 清掉过期的观看记录。

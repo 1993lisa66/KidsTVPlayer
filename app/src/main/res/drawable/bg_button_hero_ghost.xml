@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    详情页 Hero 幽灵按钮（从头播放）专用背景。
+
+    与 bg_pill 的区别：没有 state_focused 分支 —— 聚焦时不再变琥珀实心
+    （那正是「选中确认」的样子），永远保持幽灵静态外观
+    （layer_surface 底 + hairline 描边 + text_1 文字）。按下时明度下降。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_surface" />
+            <corners android:radius="@dimen/radius_unified" />
+            <stroke
+                android:width="@dimen/hairline"
+                android:color="@color/stroke_card" />
+        </shape>
+    </item>
+</selector>

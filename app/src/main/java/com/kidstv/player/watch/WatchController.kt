@@ -28,7 +28,11 @@ object WatchController {
         val dailyTotalSec: Long = 0L,
         val sessionSec: Long = 30 * 60L,
         val restReason: RestReason? = null,
-        val overlayVisible: Boolean = false
+        val overlayVisible: Boolean = false,
+        /** App 有页面处于前台；退到桌面 / 长时间休眠时不要把休息遮罩往回顶 */
+        val appForeground: Boolean = false,
+        /** 家长页等被允许停留的页面打开时，看门狗暂不拉遮罩 */
+        val overlaySuppressed: Boolean = false
     )
 
     private val _state = MutableStateFlow(State())
@@ -53,6 +57,15 @@ object WatchController {
         _state.update { it.copy(overlayVisible = visible) }
     }
 
+    /** 由进程的 ActivityLifecycleCallbacks 统计，避免 Home / 休眠后看门狗无限重拉 */
+    fun setAppForeground(foreground: Boolean) {
+        _state.update { it.copy(appForeground = foreground) }
+    }
+
+    fun setOverlaySuppressed(suppressed: Boolean) {
+        _state.update { it.copy(overlaySuppressed = suppressed) }
+    }
+
     /**
      * 播放中每秒调用一次。返回非空表示本秒触发熄屏。
      * `dailyTotalSec` 仍在累加，但只用于统计，不锁屏。
@@ -70,7 +83,9 @@ object WatchController {
                 accumulatedSec = accumulated,
                 dailyTotalSec = daily,
                 restReason = reason,
-                playing = if (reason != null) false else it.playing
+                playing = if (reason != null) false else it.playing,
+                // 新一轮到点：上一次「进家长页」的抑制标记不能再挡住遮罩
+                overlaySuppressed = if (reason != null) false else it.overlaySuppressed
             )
         }
         return reason
@@ -79,12 +94,12 @@ object WatchController {
     /** 答对：重新给一整轮 */
     fun unlockSession() {
         _state.update {
-            it.copy(accumulatedSec = 0L, restReason = null)
+            it.copy(accumulatedSec = 0L, restReason = null, overlaySuppressed = false)
         }
     }
 
     fun clearRest() {
-        _state.update { it.copy(restReason = null) }
+        _state.update { it.copy(restReason = null, overlaySuppressed = false) }
     }
 
     /** 跨天：只清今日统计 */

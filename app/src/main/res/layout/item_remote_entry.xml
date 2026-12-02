@@ -1,49 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    网盘目录的一行（列表样式，和历史页 hi-row 同一套尺寸）。
+
+    一屏能看完十几个条目：左侧 140×68 缩略图只做识别，目录用文件夹图标；
+    中间是名字，右边留一列的篇幅写「› / 文件大小」。整行可聚焦，
+    焦点态复用 bg_history_row（金描边 + 提亮），与历史页保持一致。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginBottom="10dp"
-    android:background="@drawable/bg_row"
+    android:layout_height="@dimen/hi_row_h"
+    android:layout_marginBottom="@dimen/hi_row_gap"
+    android:background="@drawable/bg_history_row"
     android:clickable="true"
+    android:clipChildren="false"
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingTop="14dp"
-    android:paddingEnd="18dp"
-    android:paddingBottom="14dp">
+    android:paddingStart="@dimen/hi_row_pad_h"
+    android:paddingEnd="@dimen/hi_row_pad_h">
 
-    <!-- 图标方块：目录=琥珀文件夹，视频=灰蓝胶片 -->
+    <!-- 缩略图：外层负责圆角裁剪，selector 做背景会拿不到 outline -->
     <FrameLayout
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="@drawable/bg_icon_tile">
+        android:layout_width="@dimen/hi_thumb_w"
+        android:layout_height="@dimen/hi_thumb_h"
+        android:background="@drawable/bg_history_thumb"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/thumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/icon"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
+            android:layout_width="@dimen/icon_l"
+            android:layout_height="@dimen/icon_l"
             android:layout_gravity="center"
-            android:contentDescription="@null" />
+            android:contentDescription="@null"
+            android:src="@drawable/ic_movie"
+            android:tint="@color/text_2" />
     </FrameLayout>
 
     <TextView
         android:id="@+id/title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
+        android:layout_marginStart="@dimen/hi_gap"
         android:layout_weight="1"
         android:ellipsize="end"
+        android:includeFontPadding="false"
         android:maxLines="1"
-        android:textColor="@color/text_primary"
-        android:textSize="16sp" />
+        android:textColor="@color/text_1"
+        android:textSize="@dimen/text_history_row"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/meta"
-        android:layout_width="wrap_content"
+        android:layout_width="@dimen/hi_thumb_w"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="@dimen/hi_gap"
+        android:ellipsize="end"
+        android:gravity="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
         android:textColor="@color/text_dim"
-        android:textSize="13sp" />
+        android:textSize="@dimen/text_caption" />
 </LinearLayout>

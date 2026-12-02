@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 功能行按钮文字：跟整行的焦点一起变，落在琥珀底上时用深色字 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/text_on_brand" />
+    <item android:color="@color/text_1" />
+</selector>

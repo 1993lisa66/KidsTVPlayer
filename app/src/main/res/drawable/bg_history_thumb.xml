@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    历史行缩略图（稿面 .hi-thumb）：140×68、4dp 圆角。
+
+    这里必须是普通 <shape> 而不是 selector —— 外层 FrameLayout 用 clipToOutline
+    裁封面，Outline 取自背景 Drawable；selector 返回空 outline，等于不裁，
+    图片的直角会把四个圆角顶掉（item_home_* 里记过同一个坑）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/layer_surface" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

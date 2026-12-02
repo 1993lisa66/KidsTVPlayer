@@ -30,9 +30,13 @@ object Formats {
         }
     }
 
+    /**
+     * 季集号。整套界面只说中文：以前这里给的是 `S01E05`，
+     * 而旁边按钮写「第 1 季」，同一屏两种记法，孩子对不上。
+     */
     fun episodeLabel(season: Int?, episode: Int?): String = when {
-        season != null && episode != null ->
-            String.format(Locale.CHINA, "S%02dE%02d", season, episode)
+        season != null && season > 1 && episode != null ->
+            String.format(Locale.CHINA, "第%d季·第%d集", season, episode)
         episode != null -> String.format(Locale.CHINA, "第 %d 集", episode)
         else -> ""
     }

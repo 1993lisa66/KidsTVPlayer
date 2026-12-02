@@ -1,49 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    播放历史（PS-07 · design/boards/screen-history.html · 16-history-1920x1080.png）
+
+    稿面结构，逐行对着量：
+      顶栏    32 起 56 高：返回 56²（48 起）· 标题「观看历史」26sp（124 起）· 右上「清空记录」
+      分组    124 起：今天 / 昨天 / 更早，组标题 14sp 宽字距 0.12em
+      行      84 高、间隔 10、内边距 0/24：缩略图 140×68 + 标题 420 + 进度 460 + 时间 + 删除 56²
+      页脚    48 / 底 38
+
+    上一版是「首页海报墙换筛选条件」的 4 列网格 —— 视觉上和首页撞了，
+    而且历史要回答的是「按时间找回看过的东西」，时间分组比封面墙更贴题。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_ambient"
-    android:clipChildren="false"
     android:orientation="vertical">
 
+    <!-- ============ 顶栏 ============ -->
     <LinearLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="40dp"
-        android:paddingTop="26dp"
-        android:paddingEnd="40dp"
-        android:paddingBottom="14dp">
+        android:paddingStart="@dimen/safe_h"
+        android:paddingTop="@dimen/safe_v"
+        android:paddingEnd="@dimen/safe_h"
+        android:paddingBottom="@dimen/space_5">
+
+        <ImageView
+            android:id="@+id/btn_back"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_history_back"
+            android:clickable="true"
+            android:contentDescription="@string/action_back"
+            android:focusable="true"
+            android:padding="@dimen/space_4"
+            android:src="@drawable/ic_back"
+            android:tint="@color/back_icon_tint" />
 
         <TextView
             android:id="@+id/title"
-            style="@style/TextTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/history_title" />
-
-        <TextView
-            android:id="@+id/count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:textColor="@color/text_dim"
-            android:textSize="14sp" />
+            android:layout_marginStart="@dimen/space_5"
+            android:includeFontPadding="false"
+            android:text="@string/history_title"
+            android:textColor="@color/text_1"
+            android:textSize="@dimen/text_history_title"
+            android:textStyle="bold" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <TextView
-            android:id="@+id/hint"
+        <!-- 清空记录：历史为空时隐藏，避免出现「清了个寂寞」的按钮 -->
+        <Button
+            android:id="@+id/clear_all"
+            style="@style/WidgetHeaderAction"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/history_hint"
-            android:textColor="@color/text_dim"
-            android:textSize="13sp" />
+            android:layout_height="@dimen/header_action_h"
+            android:drawableStart="@drawable/ic_delete"
+            android:text="@string/history_clear_all"
+            android:textAllCaps="false" />
     </LinearLayout>
 
     <FrameLayout
@@ -51,19 +74,33 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- clipToPadding 与合集页同理：这台固件不裁列表项，会让内容画到头部上。
-             clipChildren 关掉是为了让卡片聚焦放大时不被自己的边界切掉；
-             paddingTop 留出放大量，第一行不至于被上沿咬掉一块。 -->
+        <!-- 行容器自己带底与描边，列表只负责留安全区左右各 48 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipChildren="false"
-            android:clipToPadding="true"
-            android:paddingStart="40dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="40dp"
-            android:paddingBottom="40dp" />
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/safe_h"
+            android:paddingEnd="@dimen/safe_h"
+            android:paddingBottom="@dimen/space_8" />
+
+        <!-- 滚动到中间时，上下会各露出一截被裁的行；用渐隐遮掉，视线停在焦点行上 -->
+        <View
+            android:id="@+id/fade_top"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_gravity="top"
+            android:background="@drawable/bg_fade_top"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/fade_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_fade_bottom"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/empty"
@@ -79,16 +116,29 @@
                 android:layout_height="wrap_content"
                 android:text="@string/history_empty"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="@dimen/text_body_l"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="@dimen/space_2"
                 android:text="@string/history_empty_note"
                 android:textColor="@color/text_dim"
-                android:textSize="14sp" />
+                android:textSize="@dimen/text_caption" />
         </LinearLayout>
     </FrameLayout>
+
+    <TextView
+        android:id="@+id/footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:paddingStart="@dimen/safe_h"
+        android:paddingTop="@dimen/space_3"
+        android:paddingEnd="@dimen/safe_h"
+        android:paddingBottom="@dimen/safe_v"
+        android:text="@string/history_footer"
+        android:textColor="@color/text_dim"
+        android:textSize="@dimen/text_caption" />
 </LinearLayout>

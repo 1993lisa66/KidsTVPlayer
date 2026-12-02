@@ -1,34 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 分类胶囊：选中=琥珀实心，聚焦=外描边，未选中=半透明面 -->
+<!--
+    分类芯片（PS-01 .chip）：选中 = 暖金实心 + 深字，未选中 = 透明底 + 1px stroke_row。
+    稿子把「选中」画成整块金，所以聚焦不能再靠变金来区分 —— 聚焦走 #1E2739 底 +
+    2px 金描边，加上 FocusFx 的 1.04 缩放与光晕，两层反馈不会打架。
+
+    聚焦态不用 <stroke>：shape 的描边以路径为中心画，可见部分只有一半，
+    2dp 落到边框上只剩 1px 还带抗锯齿，真机上看着就是「上下的框被切掉了」。
+    改用 layer-list：整块铺描边色 + 内缩 2dp 的填充层，四边都正好 2px，
+    圆角同心（4 - 2 = 2），1.04 放大后依然是齐的。
+-->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <solid android:color="@color/bg_card_focused" />
-            <stroke
-                android:width="2dp"
-                android:color="@color/accent" />
-            <corners android:radius="19dp" />
-        </shape>
+    <!-- 选中 + 聚焦：金底不变，外套一圈白描边 —— 金压金看不出来，只能上白 -->
+    <item android:state_selected="true" android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/brand_light" />
+                    <corners android:radius="@dimen/radius_unified" />
+                </shape>
+            </item>
+            <item
+                android:bottom="@dimen/focus_stroke"
+                android:left="@dimen/focus_stroke"
+                android:right="@dimen/focus_stroke"
+                android:top="@dimen/focus_stroke">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/brand" />
+                    <corners android:radius="@dimen/radius_chip_inner" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="#33240F" />
-            <stroke
-                android:width="1dp"
-                android:color="@color/accent" />
-            <corners android:radius="19dp" />
+            <solid android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_unified" />
         </shape>
+    </item>
+
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/brand" />
+                    <corners android:radius="@dimen/radius_unified" />
+                </shape>
+            </item>
+            <item
+                android:bottom="@dimen/focus_stroke"
+                android:left="@dimen/focus_stroke"
+                android:right="@dimen/focus_stroke"
+                android:top="@dimen/focus_stroke">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/layer_raised" />
+                    <corners android:radius="@dimen/radius_chip_inner" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/pill_bg" />
+            <solid android:color="@android:color/transparent" />
             <stroke
-                android:width="1dp"
-                android:color="@color/stroke_soft" />
-            <corners android:radius="19dp" />
+                android:width="@dimen/hairline"
+                android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_unified" />
         </shape>
     </item>
 </selector>

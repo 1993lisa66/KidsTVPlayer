@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    历史页返回键：稿面 .backbtn 是 layer_surface 实底 56²。
+    稿面没画焦点态，但这一页它确实在焦点链里（空列表时默认焦点就落在这里），
+    没有反馈等于「焦点消失了」。聚焦时整键暖金，与顶栏「清空记录」同一套反馈。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_surface" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+</selector>

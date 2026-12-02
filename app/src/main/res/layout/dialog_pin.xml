@@ -1,33 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="560dp"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_dialog"
-    android:focusable="true"
-    android:focusableInTouchMode="true"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:paddingStart="40dp"
-    android:paddingTop="28dp"
-    android:paddingEnd="40dp"
-    android:paddingBottom="28dp">
+<!--
+    PIN 面板（PS-03 .pindlg）：720×580，padding 44·56。
+    标题 32、副标题 16、四个 14px 圆点（on=暖金实心 / off=2px 描边）、
+    3×4 键盘 96×60 间隔 16、底部 hint 14 与错误行 14（固定 20 高，出现时不跳版）。
+-->
+<!--
+    外层铺满全屏，面板本身在中间。电视固件会把 WRAP_CONTENT 的 AlertDialog 窗口
+    压到 500 多像素高，放大后的键盘第四行因此被整行裁掉、无法按「确定」；
+    窗口改成 MATCH_PARENT 后由这层 FrameLayout 居中承载面板，尺寸不再被系统压扁。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    android:clipChildren="false"
+    android:focusable="false">
+
+    <LinearLayout
+        android:layout_width="720dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_dialog"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="56dp"
+        android:paddingTop="44dp"
+        android:paddingEnd="56dp"
+        android:paddingBottom="44dp">
 
     <TextView
         android:id="@+id/pin_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="@color/text_primary"
-        android:textSize="22sp"
+        android:textColor="@color/text_1"
+        android:textSize="@dimen/text_title"
         android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/pin_dots"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:letterSpacing="0.4"
-        android:textColor="@color/accent"
-        android:textSize="32sp" />
 
     <TextView
         android:id="@+id/pin_message"
@@ -35,76 +44,163 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:gravity="center"
-        android:text="@string/pin_hint"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp" />
+        android:text="@string/pin_subtitle"
+        android:textColor="@color/text_2"
+        android:textSize="@dimen/text_body" />
 
-    <!-- 屏幕数字键盘：遥控器没有数字键也能输，方向键 + OK 即可操作 -->
-    <GridLayout
+    <!-- 四位密码点：实心=已输入，空心=待输入（稿面 .pdot.on / .pdot.off） -->
+    <LinearLayout
+        android:id="@+id/pin_dots"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:columnCount="3"
-        android:rowCount="4">
+        android:layout_marginTop="34dp"
+        android:layout_marginBottom="30dp"
+        android:gravity="center"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/key_1"
-            style="@style/WidgetKeypad"
-            android:text="1" />
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pin_dot_off" />
 
-        <TextView
-            android:id="@+id/key_2"
-            style="@style/WidgetKeypad"
-            android:text="2" />
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pin_dot_off" />
 
-        <TextView
-            android:id="@+id/key_3"
-            style="@style/WidgetKeypad"
-            android:text="3" />
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pin_dot_off" />
 
-        <TextView
-            android:id="@+id/key_4"
-            style="@style/WidgetKeypad"
-            android:text="4" />
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pin_dot_off" />
+    </LinearLayout>
 
-        <TextView
-            android:id="@+id/key_5"
-            style="@style/WidgetKeypad"
-            android:text="5" />
+    <!--
+        屏幕数字键盘：遥控器没有数字键也能输，方向键 + OK 即可操作。
+        用四行 LinearLayout 而不是 GridLayout —— 放大字号后 GridLayout 在电视固件上
+        把第四行算进测量高度之外，导致「删除 / 0 / 确定」被裁掉、无法完成输入。
+    -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/key_6"
-            style="@style/WidgetKeypad"
-            android:text="6" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/key_7"
-            style="@style/WidgetKeypad"
-            android:text="7" />
+            <TextView
+                android:id="@+id/key_1"
+                style="@style/WidgetKeypad"
+                android:text="1" />
 
-        <TextView
-            android:id="@+id/key_8"
-            style="@style/WidgetKeypad"
-            android:text="8" />
+            <TextView
+                android:id="@+id/key_2"
+                style="@style/WidgetKeypad"
+                android:text="2" />
 
-        <TextView
-            android:id="@+id/key_9"
-            style="@style/WidgetKeypad"
-            android:text="9" />
+            <TextView
+                android:id="@+id/key_3"
+                style="@style/WidgetKeypad"
+                android:text="3" />
+        </LinearLayout>
 
-        <TextView
-            android:id="@+id/key_del"
-            style="@style/WidgetKeypad"
-            android:text="删除" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/key_0"
-            style="@style/WidgetKeypad"
-            android:text="0" />
+            <TextView
+                android:id="@+id/key_4"
+                style="@style/WidgetKeypad"
+                android:text="4" />
 
-        <TextView
-            android:id="@+id/key_ok"
-            style="@style/WidgetKeypad"
-            android:text="确定" />
-    </GridLayout>
-</LinearLayout>
+            <TextView
+                android:id="@+id/key_5"
+                style="@style/WidgetKeypad"
+                android:text="5" />
+
+            <TextView
+                android:id="@+id/key_6"
+                style="@style/WidgetKeypad"
+                android:text="6" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/key_7"
+                style="@style/WidgetKeypad"
+                android:text="7" />
+
+            <TextView
+                android:id="@+id/key_8"
+                style="@style/WidgetKeypad"
+                android:text="8" />
+
+            <TextView
+                android:id="@+id/key_9"
+                style="@style/WidgetKeypad"
+                android:text="9" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/key_del"
+                style="@style/WidgetKeypad"
+                android:text="删除" />
+
+            <TextView
+                android:id="@+id/key_0"
+                style="@style/WidgetKeypad"
+                android:text="0" />
+
+            <TextView
+                android:id="@+id/key_ok"
+                style="@style/WidgetKeypad"
+                android:text="确定" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/pin_footer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="26dp"
+        android:gravity="center"
+        android:text="@string/pin_hint_soft"
+        android:textColor="@color/text_3"
+        android:textSize="@dimen/text_caption" />
+
+    <!-- 错误行固定高度：出错时下沿不跳，面板不会跟着抖 -->
+    <TextView
+        android:id="@+id/pin_error"
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:textColor="@color/warn"
+        android:textSize="@dimen/text_caption"
+        android:visibility="invisible" />
+    </LinearLayout>
+</FrameLayout>

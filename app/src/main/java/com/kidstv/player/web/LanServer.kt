@@ -10,19 +10,21 @@ import com.kidstv.player.data.live.LiveConfig
 import com.kidstv.player.data.live.LiveFileStore
 import com.kidstv.player.data.live.LiveMode
 import com.kidstv.player.data.live.LiveProbe
+import com.kidstv.player.data.source.RemotePath
 import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.data.source.SourceConfig
 import com.kidstv.player.data.source.SourceKind
 import com.kidstv.player.data.source.StorageSource
+import com.kidstv.player.scan.CategoryClassifier
+import com.kidstv.player.scan.NfoParser
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.scan.StorageLocator
-import com.kidstv.player.scrape.CategoryClassifier
-import com.kidstv.player.scrape.TmdbClient
 import com.kidstv.player.watch.WatchController
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -36,7 +38,7 @@ import kotlin.concurrent.thread
 /**
  * 局域网设置页。
  *
- * 电视遥控器只能做"选择题"——没有数字键、没有软键盘，TMDB Key、精确分钟数、
+ * 电视遥控器只能做"选择题"——没有数字键、没有软键盘，精确分钟数、
  * 媒体路径这类输入在电视上根本没法填。所以把这些全部搬到手机/电脑浏览器：
  * 电视端只负责显示地址和访问码。
  *
@@ -164,7 +166,6 @@ class LanServer(
         when (path) {
             "/api/state" -> respondJson(socket, 200, buildState())
             "/api/config" -> respondJson(socket, 200, saveConfig(request.form))
-            "/api/tmdb" -> respondJson(socket, 200, saveTmdb(request.form))
             "/api/pin" -> respondJson(socket, 200, savePin(request.form))
             "/api/roots" -> respondJson(socket, 200, saveRoots(request.form))
             "/api/alist" -> respondJson(socket, 200, saveAlist(request.form))
@@ -224,8 +225,7 @@ class LanServer(
         val config = settings.config()
         val counters = settings.counters()
         val scan = ServiceLocator.scanner.state.value
-        val scrape = ServiceLocator.scraper.progress.value
-        val tmdb = settings.tmdb()
+        val cover = ServiceLocator.coverGenerator.progress.value
 
         val scanJson = JSONObject()
             .put("state", scanName(scan))
@@ -234,12 +234,11 @@ class LanServer(
             .put("skipped", (scan as? ScanState.Done)?.skipped ?: 0)
             .put("scanned", (scan as? ScanState.Scanning)?.scanned ?: 0)
 
-        val scrapeJson = JSONObject()
-            .put("running", scrape.running)
-            .put("done", scrape.done)
-            .put("total", scrape.total)
-            .put("current", scrape.current)
-            .put("source", scrape.source)
+        val coverJson = JSONObject()
+            .put("running", cover.running)
+            .put("done", cover.done)
+            .put("total", cover.total)
+            .put("current", cover.current)
 
         val collectionArray = JSONArray()
         val presentCategories = LinkedHashSet<String>()
@@ -261,6 +260,12 @@ class LanServer(
         runCatching { StorageLocator.findMountRoots() }
             .getOrDefault(emptyList())
             .forEach { mountArray.put(it.absolutePath) }
+
+        // 实际生效的扫描根（配置根 /KidsTV + 自动并入的 U 盘根 /KidsTV），排障时看这个
+        val scanRootArray = JSONArray()
+        runCatching { StorageLocator.resolveScanRoots(settings.roots()) }
+            .getOrDefault(emptyList())
+            .forEach { scanRootArray.put(it.absolutePath) }
 
         val sourceState = buildSourceState()
 
@@ -285,15 +290,10 @@ class LanServer(
                     .put("dayKey", counters.dayKey)
             )
             .put("scan", scanJson)
-            .put("scrape", scrapeJson)
+            .put("cover", coverJson)
             .put("roots", rootArray)
             .put("mounts", mountArray)
-            .put(
-                "tmdb",
-                JSONObject()
-                    .put("configured", tmdb.enabled)
-                    .put("proxy", tmdb.proxyBase)
-            )
+            .put("scanRoots", scanRootArray)
             // 下拉选项 = 固定分类 + 目录结构里出现的自定义分类
             .put(
                 "categories",
@@ -494,13 +494,6 @@ class LanServer(
         JSONObject().put("ok", true)
     }
 
-    private fun saveTmdb(form: Map<String, String>): JSONObject = runBlocking {
-        val key = form["key"]?.trim().orEmpty()
-        val proxy = form["proxy"]?.trim().orEmpty()
-        settings.saveTmdb(key, proxy)
-        JSONObject().put("ok", true).put("configured", key.isNotBlank())
-    }
-
     /**
      * 保存网盘配置。
      *
@@ -609,6 +602,20 @@ class LanServer(
             ?: return@runBlocking JSONObject().put("ok", false).put("error", "缺少合集 id")
         val category = form["category"]?.trim().orEmpty()
         repository.setCategory(id, category.ifBlank { null })
+        // 信息落盘：分类标签回写 tvshow.nfo，重装 / 换设备后重扫不丢
+        val collection = repository.collection(id)
+        val dir = collection?.dirPath?.takeIf { it.isNotBlank() && File(it).isDirectory }
+        if (dir != null && !RemotePath.isRemote(dir)) {
+            runCatching {
+                NfoParser.writeCollectionNfo(
+                    File(dir),
+                    title = collection.title,
+                    year = null,
+                    overview = collection.overview,
+                    genre = category.ifBlank { null }
+                )
+            }
+        }
         JSONObject().put("ok", true)
     }
 
@@ -625,14 +632,10 @@ class LanServer(
                 JSONObject().put("ok", true).put("message", "已开始同步网盘")
             }
 
-            "scrape" -> {
-                ServiceLocator.scraper.scrapeAsync(force = false)
+            // 生成封面：目录里的 poster/-thumb 优先，没有的截帧兜底并回写文件夹
+            "scrape", "cover" -> {
+                ServiceLocator.coverGenerator.generateAsync()
                 JSONObject().put("ok", true).put("message", "已开始生成封面")
-            }
-
-            "rescrape" -> {
-                ServiceLocator.scraper.scrapeAsync(force = true)
-                JSONObject().put("ok", true).put("message", "已开始全部重刮")
             }
 
             "reclassify" -> {
@@ -669,17 +672,6 @@ class LanServer(
             "newCode" -> {
                 val code = settings.regenerateLanCode()
                 JSONObject().put("ok", true).put("code", code)
-            }
-
-            "verifyTmdb" -> {
-                val tmdb = settings.tmdb()
-                if (!tmdb.enabled) {
-                    JSONObject().put("ok", false).put("error", "还没保存 API Key")
-                } else {
-                    val ok = TmdbClient(tmdb).verifyKey()
-                    JSONObject().put("ok", ok)
-                        .put("error", if (ok) "" else "Key 或网络不可用")
-                }
             }
 
             else -> JSONObject().put("ok", false).put("error", "未知操作")

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 合集详情页的标签胶囊（.detail-tag）：32 高、实底 layer-surface、14sp -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/layer_surface" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

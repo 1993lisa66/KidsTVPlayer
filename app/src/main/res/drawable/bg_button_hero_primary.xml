@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    详情页 Hero 主按钮（继续播放 / 开始播放）专用背景。
+
+    与 bg_button_primary 的区别：没有 state_focused 分支 —— 聚焦时不加深金描边，
+    按钮永远保持稿面静态外观（brand 实底 + hairline 描边）。用户按用户指令
+    「取消选中确认样式」：焦点落上来不改变观感，按下仍有反馈。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand_deep" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_unified" />
+            <stroke
+                android:width="@dimen/hairline"
+                android:color="@color/brand_deep" />
+        </shape>
+    </item>
+</selector>

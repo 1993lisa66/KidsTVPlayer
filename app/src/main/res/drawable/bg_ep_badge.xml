@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 剧集卡角标（.epcard .badge）：82% 底片色，压在封面上仍能读清 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#D10A0E1A" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

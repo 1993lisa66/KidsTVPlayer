@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    弹窗里的「取消」：幽灵键（稿面 .btn.ghost）。
+    弹窗一屏只能有一个主按钮（暖金），取消键聚焦时靠「提亮一档 + 2dp 描边」表达，
+    不能也变成金色 —— 两颗金按钮并排时，孩子分不出哪个会删东西。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_raised" />
+            <stroke
+                android:width="@dimen/focus_stroke"
+                android:color="@color/brand" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_raised" />
+            <stroke
+                android:width="@dimen/hairline"
+                android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+</selector>

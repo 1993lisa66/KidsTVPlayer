@@ -1,26 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     海报卡描边：作为 foreground 盖在封面图之上。
-    背景里画描边的话，顶边会被 200dp 宽的封面图整个盖住，聚焦时只有左/右/下三边亮，
-    看起来就像卡片上半部分少了框。
+
+    为什么里面还要套一层 inset：
+    描边原本画在 drawable 的边界上（0~2px），而 foreground 又贴在 View 的最外沿 ——
+    只要父容器或圆角裁剪吃掉最外 1px，上、下两条横边就会整条消失，只剩左右两竖边。
+    向内缩 1px 后描边落在 1~3px，任何裁剪都碰不到它。
+
+    另外卡片本身不能再带 clipToOutline：那会把 foreground 一起裁进圆角里。
+    圆角交给内部的 clip 容器负责（见 item_home_*.xml）。
 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <solid android:color="@android:color/transparent" />
-            <corners android:radius="8dp" />
-            <stroke
-                android:width="2dp"
-                android:color="@color/accent" />
-        </shape>
+        <inset android:inset="@dimen/hairline">
+            <shape android:shape="rectangle">
+                <solid android:color="@android:color/transparent" />
+                <corners android:radius="@dimen/radius_unified" />
+                <stroke
+                    android:width="@dimen/focus_stroke"
+                    android:color="@color/accent" />
+            </shape>
+        </inset>
     </item>
     <item>
-        <shape android:shape="rectangle">
-            <solid android:color="@android:color/transparent" />
-            <corners android:radius="8dp" />
-            <stroke
-                android:width="1dp"
-                android:color="@color/stroke_soft" />
-        </shape>
+        <inset android:inset="@dimen/hairline">
+            <shape android:shape="rectangle">
+                <solid android:color="@android:color/transparent" />
+                <corners android:radius="@dimen/radius_unified" />
+                <stroke
+                    android:width="@dimen/hairline"
+                    android:color="@color/stroke_soft" />
+            </shape>
+        </inset>
     </item>
 </selector>

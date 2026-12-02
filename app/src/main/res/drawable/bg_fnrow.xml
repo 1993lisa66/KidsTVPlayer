@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 家长页功能行（.fnrow）：底片色 + 1dp 描边，聚焦时整行提亮一档 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_raised" />
+            <stroke android:width="@dimen/hairline" android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_row" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_base" />
+            <stroke android:width="@dimen/hairline" android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_row" />
+        </shape>
+    </item>
+</selector>

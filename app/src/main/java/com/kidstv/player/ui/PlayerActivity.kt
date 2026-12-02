@@ -5,10 +5,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
-import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -44,12 +44,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 播放页：Media3 播放 + 计时服务联动 + 进度记忆。
  * 休息时释放解码器（省内存），解锁后从原位置续播。
  */
-class PlayerActivity : AppCompatActivity() {
+class PlayerActivity : BaseActivity() {
 
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
@@ -73,6 +76,8 @@ class PlayerActivity : AppCompatActivity() {
     private var vlcPaused = false
 
     private var item: MediaItemEntity? = null
+    /** 所属合集名：顶栏大字用它，单集名降到副标题（稿面「星空小剧场 / 第 3 集 · 出发吧」） */
+    private var collectionTitle: String? = null
 
     /**
      * 「网盘」浏览点播带进来的远端路径（没有媒体库记录的那种）。
@@ -162,6 +167,12 @@ class PlayerActivity : AppCompatActivity() {
     /** 连播提示：等画面出来（STATE_READY）再显示，起播阶段会被清掉 */
     private var pendingNextTitle: String? = null
 
+    /**
+     * 上面那句文案的模板。原来写死「下一集」，按上键切到上一集时也说「下一集」，
+     * 孩子会以为按反了 —— 按方向传不同模板。
+     */
+    private var pendingNextLabelRes: Int = R.string.player_next_episode
+
     private var savedPosition = 0L
     private var progressJob: Job? = null
     private var wasResting = false
@@ -191,6 +202,27 @@ class PlayerActivity : AppCompatActivity() {
         binding.speedBadge.isVisible = speed != 1f
     }
 
+    // ---------- 顶部条状态（PS-04） ----------
+
+    /** 顶部返回条 + 压暗层是否展开；两者永远同显同隐（底部控制条已删除） */
+    private var controlsVisible = false
+
+    /** 上一次收起的时刻。收起后 [CONTROLS_REST_MS] 内不自动弹出，避免和瞬时提示抢画面 */
+    private var controlsHiddenAt = 0L
+
+    private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    private val hideControlsRunnable = Runnable { collapseControls() }
+
+    /** 顶部条展开期间每 500ms 刷一次时钟（进度条随控制条一起删了） */
+    private val progressTick = object : Runnable {
+        override fun run() {
+            if (!controlsVisible) return
+            binding.playerClock.text = clockFormat.format(Date())
+            osdHandler.postDelayed(this, CLOCK_TICK_MS)
+        }
+    }
+
     /**
      * 直播起播看门狗。
      *
@@ -216,6 +248,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.panelList.layoutManager = LinearLayoutManager(this)
         binding.panelList.adapter = panelAdapter
         binding.panelList.itemAnimator = null
+
+        // 返回条：展开时按一下收起，再按才退出（触摸热区；遥控器走返回键）
+        binding.btnBack.setOnClickListener { collapseControls() }
 
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, 0L)
         // Alist 浏览点播：没有 mediaId，直接给远端路径
@@ -247,6 +282,10 @@ class PlayerActivity : AppCompatActivity() {
                 return@launch
             }
             item = media
+            collectionTitle = media?.collectionId?.let {
+                // 分季剧取剧名：库里存的是季目录名（「第1季」），单看它认不出是哪部剧
+                ServiceLocator.repository.collection(it)?.displayTitle
+            }
             directPath = remotePath
             savedPosition = resumePositionOf(media)
 
@@ -774,7 +813,8 @@ class PlayerActivity : AppCompatActivity() {
         panelShown = true
         binding.osd.isVisible = false
         osdHandler.removeCallbacks(hideOsd)
-
+        // 频道列表占了整条左边，顶部条让位，退出面板后再说
+        collapseControls()
         panelAdapter.submitList(rows) {
             val position = LiveQueue.index.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
             panelAdapter.setPlaying(LiveQueue.current()?.key)
@@ -962,6 +1002,9 @@ class PlayerActivity : AppCompatActivity() {
                     Player.STATE_READY -> {
                         osdHandler.removeCallbacks(hideOsd)
                         binding.osd.isVisible = false
+                        // 画面出来了先给一次顶部条：确认这一集是什么、从哪续上，4 秒后自己收。
+                        // 直播不弹——换台本来就频繁，每条都弹一次太吵，只看标题提示就够。
+                        if (liveUrl == null) expandControls(auto = true)
                         // 真的是画面出来了才清零重连计数：只在 BUFFERING 里打转不算
                         if (liveUrl != null) {
                             osdHandler.removeCallbacks(liveWatchdog)
@@ -1007,7 +1050,7 @@ class PlayerActivity : AppCompatActivity() {
                         pendingNextTitle?.let { title ->
                             pendingNextTitle = null
                             showOsd(
-                                getString(R.string.player_next_episode, title),
+                                getString(pendingNextLabelRes, title),
                                 currentTimeLabel(),
                                 2_600
                             )
@@ -1029,6 +1072,8 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Log.i(TAG, "isPlaying=$isPlaying pos=${exo.currentPosition}")
+                // 暂停时顶部条常驻（确认片名），播放中 4 秒后收
+                if (controlsVisible) scheduleControlsHide()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1168,7 +1213,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 pendingNextTitle?.let { title ->
                     pendingNextTitle = null
-                    showOsd(getString(R.string.player_next_episode, title), currentTimeLabel(), 2_600)
+                    showOsd(getString(pendingNextLabelRes, title), currentTimeLabel(), 2_600)
                 }
             }
 
@@ -1337,7 +1382,7 @@ class PlayerActivity : AppCompatActivity() {
         return null
     }
 
-    private fun switchTo(next: MediaItemEntity) {
+    private fun switchTo(next: MediaItemEntity, labelRes: Int = R.string.player_next_episode) {
         item = next
         directPath = null
         savedPosition = resumePositionOf(next)
@@ -1345,8 +1390,11 @@ class PlayerActivity : AppCompatActivity() {
         fellBack = false
         // 起播时 OSD 会被 STATE_READY 清掉，标题留到画面出来那一刻再显示
         pendingNextTitle = next.displayTitle
+        pendingNextLabelRes = labelRes
         playFrom(savedPosition)
         switching = false
+        // 换集后顶部条上的片名 / 集号立刻换成新的，不等到画面出来
+        if (controlsVisible) refreshControls()
     }
 
     private fun releasePlayer() {
@@ -1394,6 +1442,17 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         when (event.keyCode) {
+            // 返回：顶部条开着就先收起（PS-04 的提示文案就是这么写的），再按才退出。
+            // 收起时 **down 和 up 都要吃掉**：只吃 down 的话，同一次按键的 up 会落到
+            // Activity 默认的返回逻辑上，播放页还是会被退掉 —— 直播页也会跟着一起退出
+            KeyEvent.KEYCODE_BACK -> {
+                if (controlsVisible) {
+                    if (down) collapseControls()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+
             // 有的遥控器 OK 键发 ENTER 而不是 DPAD_CENTER，两个都得认
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
@@ -1403,7 +1462,12 @@ class PlayerActivity : AppCompatActivity() {
                 if (down && event.repeatCount == 0) {
                     // 直播里 OK 是「叫出频道列表」：全屏看的时候随时能换台，
                     // 又不用退回列表页把画面扔掉
-                    if (liveUrl != null) showChannelPanel() else togglePlay()
+                    if (liveUrl != null) {
+                        showChannelPanel()
+                    } else {
+                        togglePlay()
+                        expandControls()
+                    }
                 }
                 return true
             }
@@ -1416,6 +1480,7 @@ class PlayerActivity : AppCompatActivity() {
                     player?.play()
                 }
                 WatchController.setPlaying(true)
+                expandControls()
                 return true
             }
 
@@ -1427,6 +1492,7 @@ class PlayerActivity : AppCompatActivity() {
                     player?.pause()
                 }
                 WatchController.setPlaying(false)
+                expandControls()
                 return true
             }
 
@@ -1444,7 +1510,10 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     return true
                 }
-                if (down) seekBy(seekStep(event.repeatCount))
+                if (down) {
+                    expandControls()
+                    seekBy(seekStep(event.repeatCount))
+                }
                 return true
             }
 
@@ -1460,17 +1529,20 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     return true
                 }
-                if (down) seekBy(-seekStep(event.repeatCount))
+                if (down) {
+                    expandControls()
+                    seekBy(-seekStep(event.repeatCount))
+                }
                 return true
             }
 
-            // 上 / 下：直播是换台，点播是变速
+            // 上 / 下：直播是换台，点播是上一集 / 下一集（PS-04「遥控器一键切集」）
             KeyEvent.KEYCODE_DPAD_UP -> {
                 if (liveUrl != null) {
                     if (down && event.repeatCount == 0) switchLiveChannel(-1)
                     return true
                 }
-                if (down) changeSpeed(1)
+                if (down && event.repeatCount == 0) playPrevEpisode()
                 return true
             }
 
@@ -1479,27 +1551,44 @@ class PlayerActivity : AppCompatActivity() {
                     if (down && event.repeatCount == 0) switchLiveChannel(1)
                     return true
                 }
-                if (down) changeSpeed(-1)
+                if (down && event.repeatCount == 0) playNextEpisode()
                 return true
             }
 
+            // 倍速从上下键挪到 MENU：上下键让位给切集，倍速毕竟不是高频操作
             KeyEvent.KEYCODE_MENU -> {
                 if (down && event.repeatCount == 0) {
-                    showOsd(
-                        getString(
-                            if (liveUrl != null) R.string.live_osd_help
-                            else R.string.player_osd_help
-                        ),
-                        currentTimeLabel(),
-                        4000
-                    )
+                    if (liveUrl != null) {
+                        showOsd(
+                            getString(R.string.live_osd_help),
+                            getString(R.string.live_osd_live),
+                            4_000
+                        )
+                    } else {
+                        changeSpeed(1)
+                        expandControls()
+                    }
                 }
                 return true
+            }
+
+            // 音量键交给系统处理
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                if (down) expandControls()
+                return super.dispatchKeyEvent(event)
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
+    /**
+     * 暂停 / 继续。
+     *
+     * 控制条已经整条去掉，暂停这个动作就只剩画面定住——必须给一句瞬时提示，
+     * 否则孩子按一下 OK，分不清是「暂停了」还是「卡住了」。
+     */
     private fun togglePlay() {
         val engine = vlc
         if (engine != null) {
@@ -1507,23 +1596,21 @@ class PlayerActivity : AppCompatActivity() {
             vlcPaused = !vlcPaused
             if (vlcPaused) engine.pause() else engine.play()
             WatchController.setPlaying(!vlcPaused)
-            showOsd(
-                if (vlcPaused) getString(R.string.player_osd_pause)
-                else getString(R.string.player_osd_play),
-                currentTimeLabel(),
-                1500
-            )
+            showPlayState(vlcPaused)
             return
         }
 
         val exo = player ?: return
         exo.playWhenReady = !exo.playWhenReady
         WatchController.setPlaying(exo.playWhenReady)
+        showPlayState(!exo.playWhenReady)
+    }
+
+    private fun showPlayState(paused: Boolean) {
         showOsd(
-            if (exo.playWhenReady) getString(R.string.player_osd_play)
-            else getString(R.string.player_osd_pause),
+            getString(if (paused) R.string.player_paused else R.string.player_resumed),
             currentTimeLabel(),
-            1500
+            1_000
         )
     }
 
@@ -1550,7 +1637,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun changeSpeed(direction: Int) {
-        speedIndex = (speedIndex + direction).coerceIn(0, SPEEDS.size - 1)
+        // MENU 单键循环：到顶后回到最慢，不用再按反方向键
+        speedIndex = (speedIndex + direction + SPEEDS.size) % SPEEDS.size
         player?.setPlaybackSpeed(speed)
         vlc?.speed = speed
         updateSpeedBadge()
@@ -1598,9 +1686,150 @@ class PlayerActivity : AppCompatActivity() {
         osdHandler.postDelayed(hideOsd, durationMs)
     }
 
+    // ---------- 顶部条（PS-04，底部控制条已删除） ----------
+
+    /**
+     * 展开顶部返回条 + 压暗层。
+     *
+     * [auto] = true 表示由画面事件（起播、切集）触发：若刚收起不到
+     * [CONTROLS_REST_MS]，这次不弹，避免顶部条闪一下又没。
+     * 按键触发则永远生效——用户按了就必须有反馈。
+     */
+    private fun expandControls(auto: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        if (auto && SystemClock.uptimeMillis() - controlsHiddenAt < CONTROLS_REST_MS) return
+        if (!controlsVisible) {
+            controlsVisible = true
+            binding.playerShade.isVisible = true
+            binding.playerTopbar.isVisible = true
+            refreshControls()
+            osdHandler.removeCallbacks(progressTick)
+            osdHandler.post(progressTick)
+        } else {
+            refreshControls()
+        }
+        scheduleControlsHide()
+    }
+
+    private fun collapseControls() {
+        if (!controlsVisible) return
+        controlsVisible = false
+        controlsHiddenAt = SystemClock.uptimeMillis()
+        binding.playerShade.isVisible = false
+        binding.playerTopbar.isVisible = false
+        osdHandler.removeCallbacks(progressTick)
+        osdHandler.removeCallbacks(hideControlsRunnable)
+    }
+
+    /** 播放中 4 秒后收起；暂停 / 缓冲时一直留着，否则刚暂停片名就没了 */
+    private fun scheduleControlsHide() {
+        osdHandler.removeCallbacks(hideControlsRunnable)
+        if (!controlsVisible) return
+        if (isPlayingNow() || liveUrl != null) {
+            osdHandler.postDelayed(hideControlsRunnable, CONTROLS_HIDE_MS)
+        }
+    }
+
+    /** 静态部分：片名、集号、时钟、直播差异 */
+    private fun refreshControls() {
+        if (!controlsVisible) return
+
+        if (liveUrl != null) {
+            binding.playerTitle.text = liveTitle ?: getString(R.string.live_title)
+            binding.playerSub.text = ""
+        } else {
+            // 稿面顶栏是「合集名 + 第 N 集 · 单集名」：片名放合集，
+            // 集号和单集名一起降到副标题，两者都缺时才退回文件名
+            val collection = collectionTitle?.takeIf { it.isNotBlank() }
+            if (collection != null) {
+                binding.playerTitle.text = collection
+                val episode = episodeLabel()
+                val name = item?.displayTitle.orEmpty()
+                binding.playerSub.text = when {
+                    episode.isNotBlank() && name.isNotBlank() ->
+                        getString(R.string.player_sub_join, episode, name)
+                    episode.isNotBlank() -> episode
+                    else -> name
+                }
+            } else {
+                binding.playerTitle.text = item?.displayTitle.orEmpty()
+                binding.playerSub.text = episodeLabel()
+            }
+        }
+
+        binding.playerClock.text = clockFormat.format(Date())
+    }
+
+    /** 集号后缀：单季不写季号，多季才写成「第 2 季 · 第 5 集」 */
+    private fun episodeLabel(): String {
+        val media = item ?: return ""
+        val episode = media.episode ?: 0
+        if (episode <= 0) return ""
+        val season = media.season ?: 0
+        return if (season > 1) {
+            getString(R.string.player_episode_of_season, season, episode)
+        } else {
+            getString(R.string.player_episode_of, episode)
+        }
+    }
+
+    // ---------- 上下集 ----------
+
+    private fun playNextEpisode() {
+        if (liveUrl != null || switching) return
+        if (collectionId == 0L) {
+            showOsd(getString(R.string.player_no_next), "", 1_800)
+            return
+        }
+        switching = true
+        lifecycleScope.launch {
+            val next = withContext(Dispatchers.IO) { nextEpisode() }
+            if (next == null || isFinishing || isDestroyed) {
+                switching = false
+                showOsd(getString(R.string.player_no_next), "", 1_800)
+                return@launch
+            }
+            showOsd(getString(R.string.player_next_episode, next.displayTitle), "", 2_000)
+            switchTo(next)
+        }
+        expandControls()
+    }
+
+    private fun playPrevEpisode() {
+        if (liveUrl != null || switching) return
+        if (collectionId == 0L) {
+            showOsd(getString(R.string.player_no_prev), "", 1_800)
+            return
+        }
+        switching = true
+        lifecycleScope.launch {
+            val prev = withContext(Dispatchers.IO) { prevEpisode() }
+            if (prev == null || isFinishing || isDestroyed) {
+                switching = false
+                showOsd(getString(R.string.player_no_prev), "", 1_800)
+                return@launch
+            }
+            showOsd(getString(R.string.player_prev_episode, prev.displayTitle), "", 2_000)
+            switchTo(prev, R.string.player_prev_episode)
+        }
+        expandControls()
+    }
+
+    /** 合集内的上一集：与 [nextEpisode] 同一套排序，从当前往前走第一个还在盘上的 */
+    private suspend fun prevEpisode(): MediaItemEntity? {
+        val current = item ?: return null
+        val raw = runCatching { ServiceLocator.repository.collectionMedia(collectionId) }
+            .getOrNull() ?: return null
+        val list = raw.sortedWith(NaturalOrder.byFileName)
+        val index = list.indexOfFirst { it.id == current.id }
+        if (index <= 0) return null
+        return list.subList(0, index).lastOrNull { available(it) }
+    }
+
     override fun onStop() {
         super.onStop()
         savePosition()
+        collapseControls()
         if (!isChangingConfigurations) {
             osdHandler.removeCallbacks(warmUpRunnable)
             releasePreload()
@@ -1615,6 +1844,8 @@ class PlayerActivity : AppCompatActivity() {
         osdHandler.removeCallbacks(hideOsd)
         osdHandler.removeCallbacks(liveWatchdog)
         osdHandler.removeCallbacks(warmUpRunnable)
+        osdHandler.removeCallbacks(progressTick)
+        osdHandler.removeCallbacks(hideControlsRunnable)
         releasePreload()
         releasePlayer()
         super.onDestroy()
@@ -1631,6 +1862,16 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val TAG = "KidsTV"
+
+        /** 顶部条自动收起延时（PS-04：不挡画面） */
+        private const val CONTROLS_HIDE_MS = 4_000L
+
+        /** 收起后静默期：这段时间内画面事件不再自动弹出顶部条 */
+        private const val CONTROLS_REST_MS = 3_000L
+
+        /** 顶部条展开期间的时钟刷新间隔 */
+        private const val CLOCK_TICK_MS = 500L
+
         const val EXTRA_MEDIA_ID = "extra_media_id"
 
         /** 所属合集：有值则播完自动接着播下一集 */

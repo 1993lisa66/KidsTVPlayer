@@ -25,6 +25,9 @@ class KidsTvApp : Application() {
         // 语音播报引擎：开机欢迎与熄屏提示都走它。异步初始化，不阻塞冷启动。
         com.kidstv.player.util.TtsController.init(this)
 
+        // 无操作熄屏：挂一次进程级监听，八个页面共用（PS10-01）
+        com.kidstv.player.ui.IdleScreensaver.install(this)
+
         // 冷启动 = 新的一轮计时。
         //
         // 这里必须**同步**清：播放页一起来就会 startForegroundService，
@@ -49,9 +52,9 @@ class KidsTvApp : Application() {
                 if (System.currentTimeMillis() - last < REMOTE_SYNC_INTERVAL_MS) return@runCatching
                 Log.i("KidsTV", "冷启动触发的网盘同步（${source.kind.label}）")
                 val result = ServiceLocator.remoteScanner.scan() ?: return@runCatching
-                // 新进来的条目没有封面，顺手排一次刮削（没配 TMDB 时只会打标记，很快）
+                // 新进来的条目没有封面，顺手排一次封面生成（截帧兜底 + 回写文件夹）
                 if (result.added > 0) {
-                    runCatching { ServiceLocator.scraper.scrapePending() }
+                    runCatching { ServiceLocator.coverGenerator.generate() }
                 }
             }.onFailure { Log.w("KidsTV", "网盘自动同步跳过：${it.message}") }
         }

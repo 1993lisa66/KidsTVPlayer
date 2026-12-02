@@ -756,3 +756,41 @@ v1.20.8 补齐了先前掉线没做的那部分：
 所以复验键位必须「连按两下」（第一下唤醒）或整条命令里连续发键，否则会误判成「按键没反应」。
 
 > 收尾：`autoStart` 已置回 `false`，测试直播源 `/api/live/clear` 已清空（`usable=false`、`mode` 回退 `url`）。
+
+---
+
+## 14. 网盘收口 / 列表化 / 熄屏唤醒（2026-12-02）
+
+### 14.1 需求与结论
+
+| 项 | 结论 |
+|---|---|
+| 首页顶部 tab 不再出现 alist / WebDAV 连接目录名 | ✅ 数据源改为 `observeHomeWithCount()`，只算 `filePath NOT LIKE 'alist://%'` 的本地合集 |
+| alist 只能从家长页进入 | ✅ 首页空状态「打开网盘」按钮、PIN 入口、导航分支全删；家长页 `fnCloud` 是唯一入口 |
+| 网盘内容不在首页出现 | ✅ 合集、续播、历史三条查询都排除 `alist://`，但库里仍保留，家长页可进网盘播放 |
+| 网盘页改列表 | ✅ 4 列卡片网格 → `LinearLayoutManager` + 84dp 行（复用历史页 `bg_history_row` / 140×68 缩略图） |
+| 睡几小时后熄屏页退不出 | ✅ 冷却改 `elapsedRealtime` 截止时刻；看门狗只在 App 前台、且未主动抑制时补拉遮罩 |
+
+### 14.2 熄屏退不出的两个根因
+
+1. **冷却按「醒着的时间」倒数**：`Handler.postDelayed` 用 `uptimeMillis`，电视深度休眠时停摆。
+   睡几小时醒过来，60 秒冷却仍从 0 开始；长按 OK 被静默忽略，看起来就是永远熄屏。
+   改成 `SystemClock.elapsedRealtime()` 记录截止时刻，唤醒后按真实时间直接判零；`onResume` 也刷一次提示。
+2. **看门狗把遮罩焊死在屏幕上**：`WatchTimerService` 每 2 秒检查 `restReason != null && !overlayVisible`
+   就重拉。按 Home 或休眠回到桌面时它会再盖回来；从熄屏页长按 MENU 进家长页时也会把家长页盖掉。
+   现在加两道闸：
+   - `IdleScreensaver` 顺带统计前台 Activity 数，`appForeground=false` 时不重拉；
+   - 进家长页前 `setOverlaySuppressed(true)`，答对 / 家长重置 / 新一轮到点自动解除。
+
+### 14.3 顺手清掉的死代码
+
+- 旧海报墙 `CollectionAdapter`（整类无调用）+ `HomeItem.Resume` 分支；`loadPoster` 移入 `HomeAdapters.kt` 共用
+- 布局 `item_collection.xml` / `item_resume.xml`，图标别名 `ic_cloud_dark` / `ic_gear`
+- `WatchTimerService.restNotified`、`MainActivity.LAYOUT_TEST_MANY_CHIPS` 测试分支
+- `MediaRepository.observeResume()` / DAO `observeResume()`、`RemoteEntryAdapter.isEmpty()`、`WatchConfig.rewardSec`
+- 16 个无引用 drawable、5 条无引用 string
+
+### 14.4 验证
+
+`gradle assembleDebug --offline` 通过（versionCode 49 / 1.20.9）。本次未连电视，真机走查待补：
+列表上下键连续翻页、家长页不再被遮罩覆盖、休眠唤醒后长按 OK 可立即答题。

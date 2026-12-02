@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 青色标签（.detail-tag.teal）：安全 / 全年龄 / 已完结，用 8% 青色底托住青色字 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#244FD1C5" />
+    <corners android:radius="@dimen/radius_unified" />
+</shape>

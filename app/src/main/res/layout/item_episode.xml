@@ -9,17 +9,17 @@
     android:foreground="@drawable/bg_card_frame"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="20dp"
-    android:paddingTop="14dp"
-    android:paddingEnd="20dp"
-    android:paddingBottom="14dp">
+    android:paddingStart="@dimen/space_4"
+    android:paddingTop="@dimen/space_3"
+    android:paddingEnd="@dimen/space_4"
+    android:paddingBottom="@dimen/space_3">
 
     <TextView
         android:id="@+id/index"
         android:layout_width="92dp"
         android:layout_height="wrap_content"
         android:textColor="@color/accent"
-        android:textSize="15sp" />
+        android:textSize="@dimen/text_body" />
 
     <TextView
         android:id="@+id/title"
@@ -29,13 +29,13 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/text_primary"
-        android:textSize="16sp" />
+        android:textSize="@dimen/text_body" />
 
     <TextView
         android:id="@+id/progress"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
+        android:layout_marginStart="@dimen/space_4"
         android:textColor="@color/text_dim"
-        android:textSize="12sp" />
+        android:textSize="@dimen/text_group" />
 </LinearLayout>

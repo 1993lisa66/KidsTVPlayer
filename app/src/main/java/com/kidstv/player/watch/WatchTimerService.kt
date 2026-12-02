@@ -40,7 +40,6 @@ class WatchTimerService : Service() {
     private var ticks = 0L
     private var lastDayKey = ""
     private var loaded = false
-    private var restNotified = false
 
     override fun onCreate() {
         super.onCreate()
@@ -100,7 +99,12 @@ class WatchTimerService : Service() {
                 delay(2_000)
                 val state = WatchController.state.value
                 val reason = state.restReason
-                if (reason != null && !state.overlayVisible) {
+                // 只在 App 前台、遮罩确实丢了的时候补拉。
+                // 按 Home / 电视休眠后进程还活着，以前这里每 2 秒重拉一次，
+                // 于是回到电视永远停在熄屏页；进家长设置页也会被反复盖掉。
+                if (reason != null && !state.overlayVisible &&
+                    state.appForeground && !state.overlaySuppressed
+                ) {
                     launchOverlay(reason)
                 }
             }
@@ -114,14 +118,12 @@ class WatchTimerService : Service() {
             lastDayKey = today
             settings.rolloverIfNeeded()
             WatchController.onNewDay()
-            restNotified = false
             persist()
             updateNotification()
         }
     }
 
     private fun showRest(reason: RestReason) {
-        restNotified = true
         launchOverlay(reason)
         updateNotification()
     }

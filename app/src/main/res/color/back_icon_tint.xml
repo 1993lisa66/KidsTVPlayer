@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 返回键图标：常态纯白（稿面箭头是 text_1），聚焦时压在暖金底上转深色 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/text_on_brand" />
+    <item android:color="@color/text_1" />
+</selector>

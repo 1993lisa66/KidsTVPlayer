@@ -3,6 +3,7 @@ package com.kidstv.player.ui
 import android.app.Activity
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
@@ -51,9 +52,12 @@ class PinDialog(
 
     fun show() {
         binding.pinTitle.text = title
-        binding.pinMessage.text = activity.getString(
-            if (isDefaultPin) R.string.pin_hint_default else R.string.pin_hint
+        // 稿面：副标题固定一句，底部单独一行说明默认密码；答错时副标题换成剩余次数
+        binding.pinMessage.setText(R.string.pin_subtitle)
+        binding.pinFooter.setText(
+            if (isDefaultPin) R.string.pin_hint_soft else R.string.pin_hint_custom
         )
+        binding.pinError.visibility = View.INVISIBLE
         render()
         bindKeypad()
 
@@ -95,19 +99,29 @@ class PinDialog(
             }
         }
 
-        dialog.setOnDismissListener {
-            if (!done) activity.finish()
-        }
-
+        /*
+         * 这里以前是 `setOnDismissListener { if (!done) activity.finish() }`，
+         * 而且它把构造时挂的 onDismiss 回调整个顶掉了。真机走查后果是：
+         *   1. 首页按「家长」弹出面板，随手一个返回 —— 整个 App 退出到桌面；
+         *   2. 休息遮罩里按 MENU 弹面板再返回 —— onDismiss 没被调用，
+         *      challengeShowing 永远是 true，之后再按 MENU 就彻底没反应了。
+         * 关面板就该只是关面板，退出 / 冷却由调用方在 onDismiss 里自己决定
+         * （MathChallengeDialog 就是这么做的）。
+         */
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
+            // 电视固件会把 WRAP_CONTENT 的对话框压到 500 多像素高，四行键盘会被裁掉。
+            // 给出明确的 720×800 窗口并居中：面板能完整显示，也不会顶到屏幕上沿。
+            val density = activity.resources.displayMetrics.density
+            setLayout((720 * density).toInt(), (800 * density).toInt())
+            setGravity(android.view.Gravity.CENTER)
         }
-        binding.key5.requestFocus()
+        // 弹窗刚 show 时 window 还没拿到输入焦点，立刻 requestFocus 会落空；
+        // 等第一帧布局完成后再把焦点放到中间的 5，遥控器一进来就有可见选中态。
+        binding.key5.post {
+            binding.key5.requestFocus()
+        }
     }
 
     private fun bindKeypad() {
@@ -168,15 +182,22 @@ class PinDialog(
             Toast.makeText(activity, R.string.pin_locked, Toast.LENGTH_LONG).show()
             dialog.dismiss()
         } else {
-            binding.pinMessage.text =
+            // 错误写进下面那行固定高度的错误位，副标题保持稿面文案不乱跳
+            binding.pinError.visibility = View.VISIBLE
+            binding.pinError.text =
                 activity.getString(R.string.pin_wrong_attempts, MAX_ATTEMPTS - attempts)
         }
     }
 
     private fun render() {
         val filled = entered.length
-        binding.pinDots.text =
-            (0 until LENGTH).joinToString(" ") { if (it < filled) "●" else "○" }
+        // 四个圆点：实心 = 已输入
+        val row = binding.pinDots
+        for (i in 0 until row.childCount) {
+            row.getChildAt(i).setBackgroundResource(
+                if (i < filled) R.drawable.bg_pin_dot_on else R.drawable.bg_pin_dot_off
+            )
+        }
     }
 
     companion object {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KidsTVPlayer · 24x24 网格 · 2.0 线宽 · 圆头圆角 · 纯白单色 · 运行时 tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M19.2 9.6 A8.2 8.2 0 0 0 6.4 7.4 M4 10.8 L6.4 7.4 L9.8 8.4 M4.8 14.4 A8.2 8.2 0 0 0 17.6 16.6 M20 13.2 L17.6 16.6 L14.2 15.6"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="@color/text_1"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

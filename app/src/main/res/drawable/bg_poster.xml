@@ -2,6 +2,6 @@
 <!-- 封面占位底：扁平纯色，圆角与 bg_card 对齐（8dp） -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#1A2238" />
-    <corners android:radius="8dp" />
+    <solid android:color="@color/layer_surface" />
+    <corners android:radius="@dimen/radius_unified" />
 </shape>

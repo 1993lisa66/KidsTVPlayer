@@ -1,6 +1,7 @@
 package com.kidstv.player.ui
 
 import android.content.Context
+import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
@@ -39,41 +40,52 @@ class SelectRow @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         background = ContextCompat.getDrawable(context, R.drawable.bg_row)
-        val padH = dp(18)
-        val padV = dp(14)
-        setPadding(padH, padV, padH, padV)
+
+        // 稿面 .setrow：72 高、左右 26、上下不留白（文字靠 gravity 居中）
+        minimumHeight = resources.getDimensionPixelSize(R.dimen.row_h)
+        val padH = resources.getDimensionPixelSize(R.dimen.row_pad_h)
+        setPadding(padH, 0, padH, 0)
 
         labelView.apply {
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                resources.getDimension(R.dimen.row_label_size)
+            )
         }
         valueView.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            setTextColor(ContextCompat.getColor(context, R.color.accent))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setPadding(dp(12), 0, dp(12), 0)
+            setTextColor(ContextCompat.getColor(context, R.color.text_1))
+            setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                resources.getDimension(R.dimen.row_value_size)
+            )
+            // 稿面右侧还有 20 的空档才到箭头，这里用同一档内边距顶上
+            setPadding(dp(20), 0, dp(20), 0)
+            typeface = Typeface.DEFAULT_BOLD
         }
         hintView.apply {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            text = "◀ ▶"
-            setTextColor(ContextCompat.getColor(context, R.color.text_dim))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            text = "›"
+            setTextColor(ContextCompat.getColor(context, R.color.text_3))
+            setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                resources.getDimension(R.dimen.row_chev_size)
+            )
         }
 
         addView(labelView)
         addView(valueView)
         addView(hintView)
 
-        setOnFocusChangeListener { _, hasFocus ->
+        FocusFx.attach(this) { hasFocus ->
             labelView.setTextColor(
                 ContextCompat.getColor(
                     context,
                     if (hasFocus) R.color.text_primary else R.color.text_secondary
                 )
             )
-            animate().scaleX(if (hasFocus) 1.01f else 1f)
-                .scaleY(if (hasFocus) 1.01f else 1f).setDuration(110).start()
         }
     }
 
@@ -102,7 +114,15 @@ class SelectRow @JvmOverloads constructor(
                     return true
                 }
 
-                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                /*
+                 * 只认左右。
+                 *
+                 * 以前把 OK / ENTER 也当成「下一档」，真机上是灾难：家长只是想
+                 * 把焦点放到这一行，随手一个 OK 就把「单次观看时长」从 20 分钟
+                 * 改成 30 分钟并立刻写库（走查时就这么把 20 改成了 45）。
+                 * 行右侧写着 ◀ ▶，就只让左右键改值。
+                 */
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     step(1)
                     return true
                 }

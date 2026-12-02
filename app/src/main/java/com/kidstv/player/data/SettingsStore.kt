@@ -38,8 +38,6 @@ data class WatchConfig(
     val extraMinutes: Int = 0
 ) {
     val sessionSec: Long get() = sessionMinutes.coerceAtLeast(1) * 60L
-    val rewardSec: Long
-        get() = (if (extraMinutes > 0) extraMinutes else sessionMinutes).coerceAtLeast(1) * 60L
 }
 
 /** 计时计数器。accumulated 是本轮已看，dailyTotal 只用于「今天看了多久」的统计。 */
@@ -49,12 +47,16 @@ data class Counters(
     val dayKey: String = ""
 )
 
-data class TmdbConfig(
-    val apiKey: String = "",
-    val proxyBase: String = ""
-) {
-    val enabled: Boolean get() = apiKey.isNotBlank()
-}
+/**
+ * 熄屏 / 休息图池的游标（PS10-03 / PS10-04）。
+ *
+ * [last] 是上一张的索引，-1 表示还没出过；[remaining] 是「这一轮还没出过」的索引。
+ * 洗完一整副牌才重洗，且新一轮第一张不允许等于 [last] —— 所以相邻两次绝不重复。
+ */
+data class SaverDeck(
+    val last: Int = -1,
+    val remaining: List<Int> = emptyList()
+)
 
 class SettingsStore(private val context: Context) {
 
@@ -71,12 +73,9 @@ class SettingsStore(private val context: Context) {
         (p[ROOTS] ?: emptySet()).sorted()
     }
 
-    val tmdbNoteFlow: Flow<Boolean> = context.dataStore.data.map { p ->
-        (p[TMDB_KEY] ?: "").isNotBlank()
-    }
-
     /** 合集内视图样式：0 列表 / 1 卡片 */
-    val episodeViewFlow: Flow<Int> = context.dataStore.data.map { p -> p[EP_VIEW] ?: 0 }
+    // 默认卡片视图：稿面（PS-09）是 6 列卡片网格，列表只是给家长用的备选
+    val episodeViewFlow: Flow<Int> = context.dataStore.data.map { p -> p[EP_VIEW] ?: 1 }
 
     val sourceFlow: Flow<SourceConfig> = context.dataStore.data.map { p -> p.toSource() }
 
@@ -244,21 +243,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun lanEnabled(): Boolean = context.dataStore.data.first()[LAN_ENABLED] ?: true
 
-    suspend fun tmdb(): TmdbConfig {
-        val p = context.dataStore.data.first()
-        return TmdbConfig(
-            apiKey = p[TMDB_KEY] ?: "",
-            proxyBase = p[TMDB_PROXY] ?: ""
-        )
-    }
-
-    suspend fun saveTmdb(apiKey: String, proxyBase: String) {
-        context.dataStore.edit { p ->
-            p[TMDB_KEY] = apiKey.trim()
-            p[TMDB_PROXY] = proxyBase.trim().trimEnd('/')
-        }
-    }
-
     suspend fun counters(): Counters {
         val p = context.dataStore.data.first()
         return Counters(
@@ -266,6 +250,24 @@ class SettingsStore(private val context: Context) {
             dailyTotalSec = p[DAILY_SEC] ?: 0L,
             dayKey = p[DAY_KEY] ?: ""
         )
+    }
+
+    // ---------- 熄屏 / 休息图池游标 ----------
+
+    suspend fun saverDeck(): SaverDeck {
+        val p = context.dataStore.data.first()
+        val remaining = p[SAVER_REMAINING]
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            .orEmpty()
+        return SaverDeck(last = p[SAVER_LAST] ?: -1, remaining = remaining)
+    }
+
+    suspend fun saveSaverDeck(deck: SaverDeck) {
+        context.dataStore.edit { p ->
+            p[SAVER_LAST] = deck.last
+            p[SAVER_REMAINING] = deck.remaining.joinToString(",")
+        }
     }
 
     suspend fun saveCounters(counters: Counters) {
@@ -312,8 +314,6 @@ class SettingsStore(private val context: Context) {
         private val EXTRA_MIN = intPreferencesKey("extra_minutes")
         private val PIN = stringPreferencesKey("parent_pin")
         private val PIN_CHANGED = booleanPreferencesKey("pin_changed")
-        private val TMDB_KEY = stringPreferencesKey("tmdb_key")
-        private val TMDB_PROXY = stringPreferencesKey("tmdb_proxy")
         private val EP_VIEW = intPreferencesKey("episode_view_mode")
         private val LAN_CODE = stringPreferencesKey("lan_code")
         private val LAN_ENABLED = booleanPreferencesKey("lan_enabled")
@@ -351,5 +351,9 @@ class SettingsStore(private val context: Context) {
         private val ACC_SEC = longPreferencesKey("accumulated_sec")
         private val DAILY_SEC = longPreferencesKey("daily_total_sec")
         private val DAY_KEY = stringPreferencesKey("day_key")
+
+        /** 熄屏图池：上一张索引 + 本轮剩余索引（逗号分隔） */
+        private val SAVER_LAST = intPreferencesKey("saver_last_index")
+        private val SAVER_REMAINING = stringPreferencesKey("saver_remaining")
     }
 }

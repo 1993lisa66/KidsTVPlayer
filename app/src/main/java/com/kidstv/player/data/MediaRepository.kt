@@ -8,13 +8,14 @@ import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.MediaDao
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.data.db.ResumeItem
+import com.kidstv.player.scan.CategoryClassifier
 import com.kidstv.player.scan.LibraryLayout
-import com.kidstv.player.scrape.CategoryClassifier
+import com.kidstv.player.scan.StorageLocator
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 /**
- * 媒体库仓库：UI / 扫描 / 刮削三方共用的唯一数据入口。
+ * 媒体库仓库：UI / 扫描 / 封面生成三方共用的唯一数据入口。
  */
 class MediaRepository(
     private val collectionDao: CollectionDao,
@@ -22,10 +23,12 @@ class MediaRepository(
     private val settings: SettingsStore
 ) {
 
-    fun observeCollections(): Flow<List<CollectionWithCount>> = collectionDao.observeAllWithCount()
+    /** 首页合集流：只含本地视频；网盘内容只在家长页的网盘入口出现 */
+    fun observeCollections(): Flow<List<CollectionWithCount>> = collectionDao.observeHomeWithCount()
 
-    /** 首页「继续观看」：最近播放且没看完的一条，没有就是 null */
-    fun observeResume(): Flow<ResumeItem?> = mediaDao.observeResume()
+    /** 首页「继续观看」整排：按合集去重的最近 N 部 */
+    fun observeResumeList(limit: Int = CONTINUE_LIMIT): Flow<List<ResumeItem>> =
+        mediaDao.observeResumeList(limit)
 
     /** 播放历史页：最近 N 条，含已看完的 */
     fun observeHistory(limit: Int = HISTORY_LIMIT): Flow<List<ResumeItem>> =
@@ -33,6 +36,15 @@ class MediaRepository(
 
     /** 从历史里删一条（只清这条的进度与播放时间，不动文件） */
     suspend fun clearHistory(id: Long) = mediaDao.clearHistory(id)
+
+    /** 清空全部历史（只清进度字段，海报墙上的条目一条不少） */
+    suspend fun clearAllHistory(): Int = mediaDao.clearAllHistory()
+
+    /** 收藏 / 取消收藏某一季 */
+    suspend fun setFavorite(id: Long, favorite: Boolean) = collectionDao.setFavorite(id, favorite)
+
+    /** 收藏的合集流 */
+    fun observeFavorites(): Flow<List<CollectionEntity>> = collectionDao.observeFavorites()
 
     /**
      * 清理超过保留期的观看记录，返回清掉的条数。
@@ -59,16 +71,14 @@ class MediaRepository(
 
     suspend fun mediaByPath(path: String): MediaItemEntity? = mediaDao.byPath(path)
 
-    suspend fun needScrape(): List<MediaItemEntity> = mediaDao.needScrape()
-
     suspend fun collectionMedia(collectionId: Long): List<MediaItemEntity> =
         mediaDao.byCollection(collectionId)
 
     suspend fun setMediaPoster(id: Long, posterPath: String?) =
         mediaDao.updatePoster(id, posterPath)
 
-    /** 强制重刮：全部打回未刮削，再由 ScrapeEngine 重新跑一遍 */
-    suspend fun resetScrape() = mediaDao.resetScrape()
+    /** 全部合集（封面生成 / 分类用） */
+    suspend fun allCollections(): List<CollectionEntity> = collectionDao.all()
 
     /** 时长/编码还没探测过的条目（扫描阶段跳过探测，由后台补） */
     suspend fun needProbe(): List<MediaItemEntity> = mediaDao.needProbe()
@@ -98,7 +108,7 @@ class MediaRepository(
 
     /**
      * 扫描结果入库：新文件插入，老文件只更新文件自身字段（合集归属 / 标题 / 季集 / 大小 / 时间）。
-     * 封面、播放进度、刮削标记一律由刮削流程独占写入，扫描不碰——否则重扫会把刚做好的封面抹掉。
+     * 封面、播放进度、简介一律由封面生成 / nfo 导入流程独占写入，扫描不碰——否则重扫会把刚做好的封面抹掉。
      * 返回新增条数。
      */
     suspend fun saveScanned(items: List<MediaItemEntity>): Int = mediaDao.saveScanned(items)
@@ -250,7 +260,9 @@ class MediaRepository(
      */
     suspend fun classifyCollections(force: Boolean = false): Int {
         if (force) collectionDao.clearCategories()
-        val roots = settings.roots()
+        // 和扫描保持同一套根：配置里现在填的是「存储根」，要拼上 KidsTV 才是媒体库目录，
+        // 否则这里会把 KidsTV 这一层误认成分类（全库被标成 KidsTV）。
+        val roots = StorageLocator.resolveScanRoots(settings.roots()).map { it.absolutePath }
         var changed = 0
         collectionDao.all().forEach { collection ->
             val fromDir = LibraryLayout.categoryOf(collection.dirPath, roots)
@@ -313,6 +325,9 @@ class MediaRepository(
     companion object {
         /** 历史页最多显示多少条：够孩子回顾一周，又不至于让列表滚到天边 */
         const val HISTORY_LIMIT = 40
+
+        /** 首页「继续观看」一排 5 部，正好铺满 1920 画布（5×320 + 4×24 + 左右 48） */
+        const val CONTINUE_LIMIT = 5
 
         /**
          * 观看记录只保留最近几天。

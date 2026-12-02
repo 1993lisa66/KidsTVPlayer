@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 底片按设计稿取 layer_surface(#141A2B)，不是更暗的页面底色 -->
+    <background android:drawable="@color/layer_surface" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

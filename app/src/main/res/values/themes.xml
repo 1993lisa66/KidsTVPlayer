@@ -1,63 +1,146 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    主题与组件样式：全部走 Token（colors.xml / dimens.xml），不再写裸 dp / sp。
+    圆角 v3：4dp（由 bg_* shape 统一控制，样式里不再写 radius）。
+-->
 <resources>
 
     <style name="Theme.KidsTV" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">@color/bg_root</item>
-        <item name="android:colorBackground">@color/bg_root</item>
-        <item name="colorAccent">@color/accent</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:windowBackground">@color/layer_base</item>
+        <item name="android:colorBackground">@color/layer_base</item>
+        <item name="colorAccent">@color/brand</item>
+        <item name="android:textColorPrimary">@color/text_1</item>
+        <item name="android:textColorSecondary">@color/text_2</item>
     </style>
 
-    <!-- 熄屏遮罩专用：纯黑、无标题栏、全屏 -->
+    <!-- 休息 / 熄屏遮罩专用：v3 改为 layer_base（非纯黑，保留画面层次），全屏无标题栏 -->
     <style name="Theme.KidsTV.Black" parent="Theme.KidsTV">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">@color/layer_base</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
 
+    <!--
+        二次确认弹窗：全屏窗口 + 透明背景，遮罩与面板都由 dialog_confirm 自己画。
+        走系统 Dialog 的浮动窗口会带一层灰色 dim 和小字号，跟深色界面完全脱节。
+    -->
+    <style name="Theme.KidsTV.Dialog" parent="Theme.AppCompat.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="TextTitle">
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textSize">28sp</item>
+        <item name="android:textColor">@color/text_1</item>
+        <item name="android:textSize">@dimen/text_title</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.02</item>
     </style>
 
     <style name="TextBody">
-        <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/text_2</item>
+        <item name="android:textSize">@dimen/text_body</item>
     </style>
 
     <style name="TextDim">
-        <item name="android:textColor">@color/text_dim</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_3</item>
+        <item name="android:textSize">@dimen/text_caption</item>
     </style>
 
-    <!-- 顶部胶囊按钮：图标 + 文字，聚焦时整块变成琥珀渐变 -->
+    <!-- 顶部胶囊按钮：图标 + 文字，聚焦时整块变暖金，文字转深色 -->
     <style name="WidgetButtonFocus">
         <item name="android:background">@drawable/bg_pill</item>
         <item name="android:textColor">@color/button_text</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">0dp</item>
-        <item name="android:paddingLeft">18dp</item>
-        <item name="android:paddingRight">18dp</item>
-        <item name="android:paddingTop">10dp</item>
-        <item name="android:paddingBottom">10dp</item>
-        <item name="android:drawablePadding">6dp</item>
+        <item name="android:textSize">@dimen/text_body_l</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minWidth">@dimen/btn_min_w</item>
+        <item name="android:minHeight">@dimen/btn_h</item>
+        <item name="android:paddingLeft">@dimen/btn_pad_h</item>
+        <item name="android:paddingRight">@dimen/btn_pad_h</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:drawablePadding">@dimen/btn_gap</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="android:focusable">true</item>
     </style>
 
-    <!-- 屏幕数字键盘按键：聚焦时底色变亮蓝，文字转深色保证对比度 -->
+    <!--
+        顶栏入口按钮（PS-01 .topact）：56 高、最小宽 132、左右内边距 22、字 18。
+        Button 自带 4dp inset 会让实际颜色块比稿子小一圈，这里一并压掉。
+    -->
+    <style name="WidgetHeaderAction">
+        <item name="android:background">@drawable/bg_header_action</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:textSize">@dimen/text_header_action</item>
+        <item name="android:minWidth">@dimen/header_action_min_w</item>
+        <item name="android:minHeight">@dimen/header_action_h</item>
+        <item name="android:paddingLeft">@dimen/header_action_pad_h</item>
+        <item name="android:paddingRight">@dimen/header_action_pad_h</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:drawablePadding">@dimen/space_3</item>
+        <item name="android:drawableTint">@color/button_text</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- 主按钮：一屏只应有一个。暖金实底 + 深色文字，聚焦时描边不变粗 -->
+    <style name="WidgetButtonPrimary">
+        <item name="android:background">@drawable/bg_button_primary</item>
+        <item name="android:textColor">@color/text_on_brand</item>
+        <item name="android:textSize">@dimen/text_body_l</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minWidth">@dimen/btn_min_w</item>
+        <item name="android:minHeight">@dimen/btn_h</item>
+        <item name="android:paddingLeft">@dimen/btn_pad_h</item>
+        <item name="android:paddingRight">@dimen/btn_pad_h</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:drawablePadding">@dimen/btn_gap</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- 弹窗「取消」：幽灵键，聚焦时提亮 + 2dp 暖金描边，不抢主按钮的金 -->
+    <style name="WidgetDialogCancel">
+        <item name="android:background">@drawable/bg_dialog_cancel</item>
+        <item name="android:textColor">@color/text_1</item>
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minWidth">@dimen/btn_min_w_dialog</item>
+        <item name="android:minHeight">@dimen/btn_h</item>
+        <item name="android:paddingLeft">@dimen/btn_pad_h</item>
+        <item name="android:paddingRight">@dimen/btn_pad_h</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- 家长 PIN 键盘按键：12 键等大 96×60，间距 16dp（margin 8 各一半），文字 24sp -->
     <style name="WidgetKeypad">
-        <item name="android:layout_width">104dp</item>
-        <item name="android:layout_height">58dp</item>
-        <item name="android:layout_margin">5dp</item>
+        <item name="android:layout_width">@dimen/key_w</item>
+        <item name="android:layout_height">@dimen/key_h</item>
+        <item name="android:layout_margin">@dimen/space_2</item>
         <item name="android:background">@drawable/bg_button</item>
         <item name="android:gravity">center</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
         <item name="android:textColor">@color/keypad_text</item>
-        <item name="android:textSize">20sp</item>
+        <item name="android:textSize">@dimen/text_key</item>
         <item name="android:focusable">true</item>
         <item name="android:focusableInTouchMode">true</item>
     </style>

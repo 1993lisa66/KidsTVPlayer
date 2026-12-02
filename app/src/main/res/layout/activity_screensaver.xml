@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    熄屏等待屏（PS-10）
+
+    与「休息遮罩」是两条流程，别再合并：
+      · 熄屏 = 没人碰遥控器（无操作 N 分钟）→ 这里，任意键即回原页面原焦点
+      · 休息 = 观看时长到期 → RestOverlayActivity，需要家长验证才能继续
+    本屏没有任何可聚焦元素（一票否决项里「待机态无焦点」），所有按键只用于唤醒。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/layer_base"
+    android:keepScreenOn="true">
+
+    <!-- 一张 16:9 插画铺满，图片来自 12 张图池，洗牌抽取（一轮出完才重洗） -->
+    <ImageView
+        android:id="@+id/saver_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
+
+    <!-- 左重右轻：左边压暗给文字让位，右边保留画面 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_saver_veil" />
+
+    <!-- 左下时间区：x=96 bottom=96（稿面 px）→ 48dp，落在安全区内 -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="@dimen/saver_clock_pad"
+        android:layout_marginBottom="@dimen/saver_clock_pad"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/saver_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:textColor="@color/text_2"
+            android:textSize="@dimen/saver_clock"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/saver_date"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/saver_date_top"
+            android:textColor="@color/text_2"
+            android:textSize="@dimen/saver_date_size" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/saver_hint_top"
+            android:text="@string/saver_hint"
+            android:textColor="@color/text_3"
+            android:textSize="@dimen/text_body" />
+    </LinearLayout>
+
+    <!-- 右上品牌角标：只做归属感，不抢焦点（稿面 top 64 · right 96） -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/saver_brand_top"
+        android:layout_marginEnd="@dimen/saver_clock_pad"
+        android:text="@string/saver_brand"
+        android:textColor="@color/text_3"
+        android:textSize="@dimen/text_body" />
+</FrameLayout>

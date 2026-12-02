@@ -35,11 +35,28 @@ data class CollectionEntity(
      */
     val seriesTitle: String? = null,
     /** 季号（1 起）。非分季剧为空 */
-    val season: Int? = null
+    val season: Int? = null,
+    /**
+     * 收藏标记：挂在**季**上（和封面、分类、进度同一层级）。
+     *
+     * 分季剧的每一季是独立合集，所以收藏「汪汪队 第 3 季」而不是整部剧；
+     * 想看整部剧的收藏，后续可以在首页按 seriesTitle 归并，不必改这一列。
+     */
+    @ColumnInfo(defaultValue = "0")
+    val favorite: Boolean = false
 ) {
     /** 季标题：「第 3 季」；非分季剧为空串 */
     val seasonLabel: String
         get() = season?.let { "第 $it 季" } ?: ""
+
+    /**
+     * 卡片 / 播放条上真正能给人看的名字。
+     *
+     * 分季剧的 [title] 是季目录名（`第1季`），单独出现时家长根本认不出是哪部剧，
+     * 所以展示层统一走这里：有 [seriesTitle] 就用剧名，季由 [seasonLabel] 另行表达。
+     */
+    val displayTitle: String
+        get() = seriesTitle?.takeIf { it.isNotBlank() } ?: title
 }
 
 /**

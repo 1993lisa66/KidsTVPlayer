@@ -1,68 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
+<!--
+    剧集卡（PS-09 · screen-collection.html .epcard）：272×153，标题压在封面上。
+    和首页「继续观看」卡同一套做法：图片铺满、底部一层 0.94 的压暗、
+    角标贴在左上 10/10、进度条贴底 8。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/ep_card_w"
+    android:layout_height="@dimen/ep_card_h"
     android:background="@drawable/bg_card"
     android:clickable="true"
-    android:clipChildren="false"
+    android:clipChildren="true"
     android:clipToOutline="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
-    android:foreground="@drawable/bg_card_frame"
-    android:orientation="vertical">
+    android:foreground="@drawable/bg_card_frame">
 
-    <FrameLayout
-        android:layout_width="200dp"
-        android:layout_height="112dp">
+    <ImageView
+        android:id="@+id/poster"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_poster"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
 
-        <com.kidstv.player.ui.widget.RoundedTopImageView
-            android:id="@+id/poster"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_poster"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop" />
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_ep_scrim" />
 
-        <TextView
-            android:id="@+id/badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
-            android:layout_margin="8dp"
-            android:background="@drawable/bg_badge"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
-            android:textColor="@color/accent"
-            android:textSize="11sp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/progress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:background="@drawable/bg_scrim_bottom"
-            android:paddingStart="10dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="4dp"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp"
-            android:visibility="gone" />
-    </FrameLayout>
+    <TextView
+        android:id="@+id/badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/ep_badge_inset"
+        android:layout_marginTop="@dimen/ep_badge_inset"
+        android:background="@drawable/bg_ep_badge"
+        android:includeFontPadding="false"
+        android:paddingStart="@dimen/ep_badge_pad_h"
+        android:paddingTop="@dimen/ep_badge_pad_v"
+        android:paddingEnd="@dimen/ep_badge_pad_h"
+        android:paddingBottom="@dimen/ep_badge_pad_v"
+        android:textColor="@color/text_2"
+        android:textSize="@dimen/text_badge" />
 
     <TextView
         android:id="@+id/title"
-        android:layout_width="200dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
         android:ellipsize="end"
-        android:maxLines="2"
-        android:paddingStart="10dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="10dp"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp" />
-</LinearLayout>
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:paddingStart="@dimen/ep_cap_pad_h"
+        android:paddingTop="@dimen/ep_cap_pad_top"
+        android:paddingEnd="@dimen/ep_cap_pad_h"
+        android:paddingBottom="@dimen/ep_cap_pad_bottom"
+        android:textColor="@color/text_1"
+        android:textSize="@dimen/text_body" />
+
+    <ProgressBar
+        android:id="@+id/progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/ep_bar_h"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="@dimen/ep_bar_inset"
+        android:layout_marginEnd="@dimen/ep_bar_inset"
+        android:layout_marginBottom="@dimen/ep_bar_bottom"
+        android:max="1000"
+        android:progress="0"
+        android:progressDrawable="@drawable/bg_progress_card" />
+</FrameLayout>

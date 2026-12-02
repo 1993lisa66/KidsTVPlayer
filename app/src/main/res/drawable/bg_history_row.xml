@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    历史页整行条目（稿面 .hi-row）：常态 layer_base + 1dp stroke_row，聚焦提亮一档。
+
+    聚焦态不用 <stroke>：描边沿路径中心画，2dp 只有一半落在 View 内，
+    另一半被 View 边界裁掉，真机上四边只剩 1px 的浅金线（分类芯片踩过同一个坑）。
+    这里改成「整块铺金 + 内缩 2dp 填 layer_raised」，四边都是实心 2px，
+    内外圆角同心（4 外 / 2 内）。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/brand" />
+                    <corners android:radius="@dimen/radius_unified" />
+                </shape>
+            </item>
+            <item
+                android:left="@dimen/focus_stroke"
+                android:top="@dimen/focus_stroke"
+                android:right="@dimen/focus_stroke"
+                android:bottom="@dimen/focus_stroke">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/layer_raised" />
+                    <corners android:radius="2dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_base" />
+            <stroke
+                android:width="@dimen/hairline"
+                android:color="@color/stroke_row" />
+            <corners android:radius="@dimen/radius_unified" />
+        </shape>
+    </item>
+</selector>

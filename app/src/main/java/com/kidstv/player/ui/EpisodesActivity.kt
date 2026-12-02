@@ -3,6 +3,10 @@ package com.kidstv.player.ui
 import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
@@ -11,7 +15,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -24,7 +27,8 @@ import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.db.CollectionEntity
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ActivityEpisodesBinding
-import com.kidstv.player.scrape.CoverHelper
+import com.kidstv.player.scan.CoverHelper
+import com.kidstv.player.scan.NfoParser
 import com.kidstv.player.util.Formats
 import com.kidstv.player.util.GridSpacingItemDecoration
 import com.kidstv.player.util.NaturalOrder
@@ -45,18 +49,17 @@ import java.io.File
  *   - 头部「设置封面」作用于当前季的合集封面
  *   - 长按某一集可设本集封面、或用本集封面覆盖合集封面
  */
-class EpisodesActivity : AppCompatActivity() {
+class EpisodesActivity : BaseActivity() {
 
     private lateinit var binding: ActivityEpisodesBinding
     private val listAdapter = EpisodeAdapter({ openPlayer(it) }, { showEpisodeMenu(it) })
     private val cardAdapter = EpisodeCardAdapter({ openPlayer(it) }, { showEpisodeMenu(it) })
 
     private var collectionId = 0L
-    private var viewMode = VIEW_LIST
+    private var viewMode = VIEW_CARD
     private var episodes: List<MediaItemEntity> = emptyList()
     private var focused: MediaItemEntity? = null
     private var decoration: RecyclerView.ItemDecoration? = null
-    private var initialFocusDone = false
 
     /** 分季剧的剧名；null 表示这是普通合集，不显示季标签 */
     private var seriesTitle: String? = null
@@ -71,6 +74,12 @@ class EpisodesActivity : AppCompatActivity() {
     /** 切季时封面不变就不重新加载，避免列表每换一次季海报闪一下 */
     private var loadedPoster: String? = null
 
+    /** 当前合集的收藏状态：收藏挂在季上，切季要重新读 */
+    private var favorite = false
+
+    /** 「继续播放」的目标集；为空表示这个合集还没有进度，按钮写「从头播放」 */
+    private var resumeEpisode: MediaItemEntity? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityEpisodesBinding.inflate(layoutInflater)
@@ -82,12 +91,10 @@ class EpisodesActivity : AppCompatActivity() {
             return
         }
 
-        binding.btnView.setOnClickListener { toggleViewMode() }
-        binding.btnCover.setOnClickListener { showCoverMenuForCollection() }
-        binding.btnRescan.setOnClickListener {
-            ServiceLocator.scraper.scrapeCollectionAsync(collectionId)
-            toast(getString(R.string.episodes_rescrape_started))
-        }
+        binding.btnPlay.setOnClickListener { playFromHero() }
+        binding.btnRestart.setOnClickListener { playFromStart() }
+        binding.btnFav.setOnClickListener { toggleFavorite() }
+        binding.btnBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         // 与首页同理：刮削写库会反复 submitList，条目 change 动画会让封面淡出淡入
         binding.grid.itemAnimator = null
@@ -98,6 +105,10 @@ class EpisodesActivity : AppCompatActivity() {
         }
 
         bootstrap()
+
+        // 进页不做任何预选：继续播放 / 从头播放不抢焦点，第一集也不抢。
+        // 根容器接住焦点（它没有焦点态，屏幕上看不出来），用户自己按方向键去选。
+        binding.root.post { binding.root.requestFocus() }
     }
 
     /** 先确定这是不是分季剧，再决定标题、季标签和列表 */
@@ -140,8 +151,12 @@ class EpisodesActivity : AppCompatActivity() {
 
         decoration?.let { binding.grid.removeItemDecoration(it) }
         decoration = if (grid) {
+            // 定宽 272 的卡片：交给装饰类算精确的 24 间距（首行不留上间距，网格贴 640 起）
             GridSpacingItemDecoration(
-                resources.getDimensionPixelSize(R.dimen.card_spacing), SPAN_COUNT
+                resources.getDimensionPixelSize(R.dimen.ep_gap),
+                SPAN_COUNT,
+                resources.getDimensionPixelSize(R.dimen.ep_card_w),
+                topGapOnFirstRow = false
             )
         } else {
             object : RecyclerView.ItemDecoration() {
@@ -157,12 +172,6 @@ class EpisodesActivity : AppCompatActivity() {
             }
         }.also { binding.grid.addItemDecoration(it) }
 
-        binding.btnView.text = if (grid) {
-            getString(R.string.episodes_switch_to_list)
-        } else {
-            getString(R.string.episodes_switch_to_card)
-        }
-
         submit()
     }
 
@@ -173,7 +182,7 @@ class EpisodesActivity : AppCompatActivity() {
 
         // 必须把焦点留在按钮上：切换对话框/适配器的瞬间若把焦点交给列表项，
         // 同一次按键的 ACTION_UP 会落到列表项上，直接误触发播放。
-        binding.btnView.post { binding.btnView.requestFocus() }
+        binding.btnPlay.post { binding.btnPlay.requestFocus() }
     }
 
     private fun submit() {
@@ -188,9 +197,18 @@ class EpisodesActivity : AppCompatActivity() {
             // 分季剧显示剧名（不是「第3季」），季号已经由下面的季标签表达了
             binding.title.text = seriesTitle
                 ?: collection.title.ifBlank { getString(R.string.unknown_collection) }
-            binding.overview.text = collection.overview.orEmpty()
+            // 没有刮到简介时也给一段可读的合集解释，避免详情页中间出现一块空白
+            binding.overview.text = collection.overview?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.collection_overview_fallback)
+            renderCrumb(collection)
+            renderTags(collection)
+            favorite = collection.favorite
+            renderFavorite()
 
-            val poster = collection.posterPath
+            // 当前季还没生成封面时，先从同系列其他季借一张，
+            // 避免第一季已经扫到、第二季没封面时详情页左侧出现一块空白。
+            val poster = collection.posterPath?.takeIf { it.isNotBlank() }
+                ?: seasons.firstOrNull { !it.posterPath.isNullOrBlank() }?.posterPath
             if (poster == loadedPoster) return@launch
             loadedPoster = poster
             if (!poster.isNullOrBlank() && File(poster).exists()) {
@@ -218,38 +236,168 @@ class EpisodesActivity : AppCompatActivity() {
                 // 这样「列表顺序」和「自动连播顺序」永远一致（01 → 02 → … → 46）
                 episodes = list.sortedWith(NaturalOrder.byFileName)
                 submit()
+                updateHeroButton()
                 val total = episodes.size
-                // 看完的集进度已被归一成 0，靠 finished 一起统计，否则「已看 N 集」会凭空变少
-                val watched = episodes.count { it.positionMs > 5_000L || it.finished }
-                seasonMeta = if (seriesTitle != null) {
-                    val label = seasons.firstOrNull { it.id == target }?.seasonLabel.orEmpty()
-                    listOf(label, "$total 集", "已看 $watched 集")
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · ")
-                } else {
-                    "$total 集 · 已看 $watched 集"
-                }
+                // 只数「真看完」的：positionMs>5000 只是看了几秒，写进「已看完 N 集」
+                // 会和列表里那行 00:17/01:00 自相矛盾（真机走查时就是这么发现的）
+                val finished = episodes.count { it.finished }
+                // 季标签就压在选集上方，季号不必在这里再写一遍：
+                // 以前这一行是「第 1 季 · 2 集 · 已看完 0 集 · 全剧 2 季 4 集」，
+                // 和左边选中的季标签重复，还和全剧规模挤在一起，读起来像四句话连成一串
+                seasonMeta = "$total 集 · 已看完 $finished 集"
+                // 底部这条只留操作提示。集数 / 已看完已经在标题下的 meta 行写着了
+                // （真机截图里同一屏出现两次「共 4 集 · 已看完 3 集」，读起来像重影）
+                binding.hint.text = getString(
+                    if (seriesTitle != null) R.string.hint_episodes_footer_seasons
+                    else R.string.hint_episodes_footer
+                )
                 updateMeta()
+                renderMetaChips()
+                renderHeroProgress()
 
-                // 只在首次加载时定位焦点。之前每次数据库变更（刮削写库很频繁）都会把
-                // 焦点抢回第一集，导致按上键永远离不开列表。
-                if (!initialFocusDone && total > 0) {
-                    initialFocusDone = true
-                    binding.grid.post {
-                        // getChildAt(0) 在首次布局没完成时是 null，焦点就留在按钮行上，
-                        // 孩子得自己按几下才能进列表；ViewHolder 查询能等到真正 attach。
-                        val holder = binding.grid.findViewHolderForAdapterPosition(0)
-                        (holder?.itemView ?: binding.grid.getChildAt(0))?.requestFocus()
-                    }
-                }
             }
         }
     }
 
+    /**
+     * 面包屑（稿面 .crumb）：首页 / 分类 / 合集名。
+     * 前两段是弱提示色，当前层级用白字加粗——这一段在遥控器上不可点，
+     * 只负责告诉家长「现在在哪一层」。
+     */
+    private fun renderCrumb(collection: CollectionEntity) {
+        val parts = listOfNotNull(
+            getString(R.string.nav_home),
+            collection.category?.takeIf { it.isNotBlank() },
+            seriesTitle ?: collection.title.ifBlank { null }
+        )
+        val text = parts.joinToString("  /  ")
+        val span = SpannableString(text)
+        val last = parts.lastOrNull().orEmpty()
+        if (last.isNotEmpty()) {
+            val start = text.length - last.length
+            span.setSpan(
+                ForegroundColorSpan(ContextCompat.getColor(this, R.color.text_1)),
+                start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            span.setSpan(
+                StyleSpan(Typeface.BOLD), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        binding.crumb.text = span
+    }
+
+    /** 分类 / 适龄标签（稿面 .detail-tag）：内容随数据变，所以代码里拼 */
+    private suspend fun renderTags(collection: CollectionEntity) {
+        // 先读 nfo（会切到 IO 线程让出主线程），再一次性重建视图；
+        // 反过来写的话两次并发调用会在让出点交错，标签胶囊会重复出现两遍。
+        val genres = genreTags(collection)
+        binding.tags.removeAllViews()
+        collection.category?.takeIf { it.isNotBlank() }
+            ?.let { addTag(binding.tags, it, teal = false) }
+        // 文件夹里的 tvshow.nfo 才是标签的家：genre 按「·」拆成若干项，
+        // 去掉与目录分类重复的那一项（「动画 · 童话 · 睡前」→ 童话 / 睡前）
+        genres.forEach { addTag(binding.tags, it, teal = false) }
+        // 儿童向应用：能进这个库的内容默认都是适龄的，用青色标签说清楚
+        addTag(binding.tags, getString(R.string.collection_tag_all_ages), teal = true)
+    }
+
+    /**
+     * 从合集目录（分季剧自动向上找到剧名层）的 tvshow.nfo 读标签。
+     * 不写数据库：文件夹就是数据源，家长改完 nfo 下次打开详情页就生效。
+     */
+    private suspend fun genreTags(collection: CollectionEntity): List<String> {
+        val dir = collection.dirPath?.let(::File)?.takeIf { it.isDirectory } ?: return emptyList()
+        val nfo = withContext(Dispatchers.IO) {
+            runCatching {
+                val dirs = generateSequence(dir) { it.parentFile }.take(5).toList()
+                NfoParser.findCollectionNfo(dirs)?.let { NfoParser.parse(it) }
+            }.getOrNull()
+        } ?: return emptyList()
+        val category = collection.category?.trim()
+        return nfo.genre.orEmpty()
+            .split('·', '/', '／', ',', '，', '|')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != category && it.length <= 6 }
+            .distinct()
+            .take(2)
+    }
+
+    /** 元信息行（稿面 .detail-meta）：集数 / 每集时长 / 完结状态 */
+    private fun renderMetaChips() {
+        binding.metaRow.removeAllViews()
+        val total = episodes.size
+        if (total <= 0) return
+        addTag(binding.metaRow, getString(R.string.collection_tag_episodes, total), teal = false)
+        val minutes = episodes.mapNotNull { it.durationMs.takeIf { d -> d > 0 } }
+            .takeIf { it.isNotEmpty() }
+            ?.let { it.sum() / it.size / 60_000L }
+        if (minutes != null && minutes > 0) {
+            addTag(
+                binding.metaRow,
+                getString(R.string.collection_tag_minutes, minutes.toInt()),
+                teal = false
+            )
+        }
+        val finished = episodes.count { it.finished }
+        if (finished >= total) {
+            addTag(binding.metaRow, getString(R.string.collection_tag_done), teal = true)
+        }
+    }
+
+    /** 标签胶囊：高度 / 字号 / 左右内边距整体放大 1.3 倍，和全应用字号保持一致 */
+    private fun addTag(row: LinearLayout, label: String, teal: Boolean) {
+        val chip = TextView(this).apply {
+            text = label
+            textSize = 18f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            minWidth = 0
+            setPadding(dp(21), 0, dp(21), 0)
+            background = ContextCompat.getDrawable(
+                this@EpisodesActivity,
+                if (teal) R.drawable.bg_detail_tag_teal else R.drawable.bg_detail_tag
+            )
+            setTextColor(
+                ContextCompat.getColor(
+                    this@EpisodesActivity,
+                    if (teal) R.color.safe else R.color.text_2
+                )
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                resources.getDimensionPixelSize(R.dimen.ep_tag_h)
+            ).apply { marginEnd = dp(16) }
+        }
+        row.addView(chip)
+    }
+
+    /**
+     * hero 里的「上次看到 第 N 集 · 还剩 M 分钟」+ 640×8 进度条。
+     * 没有进度就整块收起来，标题和简介自己占满高度。
+     */
+    private fun renderHeroProgress() {
+        val resume = episodes.firstOrNull { it.positionMs > 5_000L && !it.finished }
+        if (resume == null || resume.durationMs <= 0L) {
+            binding.heroProgress.isVisible = false
+            return
+        }
+        binding.heroProgress.isVisible = true
+        val remainMin = ((resume.durationMs - resume.positionMs) / 60_000L).coerceAtLeast(1L)
+        val episode = resume.episode ?: 0
+        binding.heroProgressText.text = if (episode > 0) {
+            getString(R.string.collection_progress_episode, episode, remainMin)
+        } else {
+            getString(R.string.collection_progress_remain, remainMin)
+        }
+        binding.heroBar.max = 1000
+        binding.heroBar.progress =
+            (resume.positionMs * 1000 / resume.durationMs).toInt().coerceIn(0, 1000)
+    }
+
     private fun updateMeta() {
-        binding.meta.text = listOf(seasonMeta, seriesMeta)
-            .filter { it.isNotBlank() }
-            .joinToString("　|　")
+        // 选集行：这一季的集数与进度；季标签行：整部剧的规模。两处各说一件事
+        binding.meta.text = seasonMeta
+        binding.seriesMeta.text = seriesMeta
     }
 
     /** 整部剧的集数与已看数，和当前季的进度分开算，meta 行两段并排 */
@@ -260,8 +408,9 @@ class EpisodesActivity : AppCompatActivity() {
             return
         }
         lifecycleScope.launch {
-            val (total, watched) = ServiceLocator.repository.seriesCounts(seasons.map { it.id })
-            seriesMeta = "全剧 ${seasons.size} 季 $total 集 · 已看 $watched 集"
+            val (total, _) = ServiceLocator.repository.seriesCounts(seasons.map { it.id })
+            // 全剧这一行只说规模：进度已经在季那句里，两处都写「已看」只会重复
+            seriesMeta = "全剧 ${seasons.size} 季 $total 集"
             updateMeta()
         }
     }
@@ -272,34 +421,38 @@ class EpisodesActivity : AppCompatActivity() {
         binding.seasonBar.removeAllViews()
         seasonChips.clear()
 
+        // 只有一季就不出现这一行：一个孤零零的「第 1 季」只会占掉一行高度
         if (seasons.size < 2) {
-            binding.seasonScroll.isVisible = false
+            binding.seasonRow.isVisible = false
             return
         }
-        binding.seasonScroll.isVisible = true
+        binding.seasonRow.isVisible = true
 
         seasons.forEach { season ->
             val chip = TextView(this).apply {
                 text = season.season?.let { "第 $it 季" } ?: season.title
-                textSize = 15f
+                textSize = 21f
                 gravity = Gravity.CENTER
-                setPadding(dp(18), dp(9), dp(18), dp(9))
+                includeFontPadding = false
+                setPadding(dp(31), 0, dp(31), 0)
+                minHeight = resources.getDimensionPixelSize(R.dimen.ep_season_chip_h)
+                minWidth = 0
                 // 比首页分类胶囊更重的选中态：琥珀实心 + 深色字
                 background = ContextCompat.getDrawable(this@EpisodesActivity, R.drawable.bg_season_chip)
                 isFocusable = true
                 isClickable = true
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    resources.getDimensionPixelSize(R.dimen.ep_season_chip_h)
                 ).apply { marginEnd = dp(12) }
             }
             chip.isSelected = season.id == collectionId
             paintSeasonChip(chip)
             chip.setOnClickListener { switchSeason(season) }
-            chip.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                view.animate().scaleX(if (hasFocus) 1.06f else 1f)
-                    .scaleY(if (hasFocus) 1.06f else 1f).setDuration(110).start()
-                paintSeasonChip(view as TextView)
+            // 不做缩放：52 高的胶囊一放大就落在半像素上，2px 白描边会糊成 1px。
+            // 焦点靠白描边 + 光晕 + 琥珀底表达，够清楚了。
+            FocusFx.attach(chip, scale = 1f) { hasFocus ->
+                paintSeasonChip(chip)
                 // 焦点走到哪一季就换到哪一季：遥控器只需要左右按，不用再按 OK
                 if (hasFocus) switchSeason(season)
             }
@@ -329,7 +482,6 @@ class EpisodesActivity : AppCompatActivity() {
             paintSeasonChip(chip)
         }
         // 焦点停在季标签上，列表刷新不抢焦点
-        initialFocusDone = true
         loadCollection()
         observeEpisodes()
     }
@@ -343,6 +495,67 @@ class EpisodesActivity : AppCompatActivity() {
     private fun focusSelectedSeasonChip() {
         val chip = seasonChipOf(collectionId) ?: seasonChips.firstOrNull()?.second ?: return
         chip.requestFocus()
+    }
+
+    // ---------- 主按钮与收藏 ----------
+
+    /**
+     * 主按钮文案：有进度就写「继续播放 · 第 N 集」，没有就写「从头播放」。
+     *
+     * 进度门槛取 5 秒：刚点开就退出的记录不该被当成「上次看到这里」。
+     */
+    private fun updateHeroButton() {
+        val resume = episodes.firstOrNull { it.positionMs > 5_000L && !it.finished }
+        resumeEpisode = resume
+        // 稿面这颗键只写「继续播放」——第几集在 hero 的进度行里已经说了，
+        // 按钮上再写一遍就成了同一句话出现两次
+        binding.btnPlay.text = if (resume == null) {
+            getString(R.string.episodes_play_start)
+        } else {
+            getString(R.string.episodes_play_resume)
+        }
+        // 已经有进度时，主按钮是「继续播放」，旁边补一颗「从头播放」；
+        // 没进度时主按钮本身就是「从头播放」，再放一颗就重了
+        binding.btnRestart.isVisible = resume != null
+    }
+
+    private fun playFromStart() {
+        val target = episodes.firstOrNull()
+        if (target == null) {
+            toast(getString(R.string.episodes_no_episode))
+            return
+        }
+        openPlayer(target)
+    }
+
+    private fun playFromHero() {
+        val target = resumeEpisode ?: episodes.firstOrNull()
+        if (target == null) {
+            toast(getString(R.string.episodes_no_episode))
+            return
+        }
+        openPlayer(target)
+    }
+
+    private fun toggleFavorite() {
+        val next = !favorite
+        lifecycleScope.launch {
+            runCatching { ServiceLocator.repository.setFavorite(collectionId, next) }
+                .onFailure { return@launch }
+            favorite = next
+            renderFavorite()
+            toast(getString(if (next) R.string.episodes_fav_added else R.string.episodes_fav_removed))
+        }
+    }
+
+    private fun renderFavorite() {
+        binding.btnFav.setCompoundDrawablesWithIntrinsicBounds(
+            if (favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+            0, 0, 0
+        )
+        binding.btnFav.setText(
+            if (favorite) R.string.episodes_favorited else R.string.episodes_favorite
+        )
     }
 
     private fun openPlayer(item: MediaItemEntity) {
@@ -362,17 +575,29 @@ class EpisodesActivity : AppCompatActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // 刚进页面时焦点在根容器上（看不见也没选中任何东西）。
+            // 这时按方向键 / OK，直接把人送进选集：第一下就能开始挑，不用先摸黑找焦点。
+            if (binding.root.isFocused) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> {
+                        if (seasonChips.isNotEmpty()) focusSelectedSeasonChip() else focusFirstItem()
+                        return true
+                    }
+                }
+            }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     val focused = binding.grid.findFocus()
                     if (focused != null && isTopRow(focused)) {
                         // 有季标签时先回到季标签（视觉上就贴在列表上方），再往上才是按钮
                         if (seasonChips.isNotEmpty()) focusSelectedSeasonChip()
-                        else binding.btnView.requestFocus()
+                        else binding.btnPlay.requestFocus()
                         return true
                     }
                     if (isInSeasonBar()) {
-                        binding.btnView.requestFocus()
+                        binding.btnPlay.requestFocus()
                         return true
                     }
                 }
@@ -399,6 +624,8 @@ class EpisodesActivity : AppCompatActivity() {
                         moveSeasonFocus(-1)
                         return true
                     }
+                    // 首列再往左没有邻居，默认搜索会跑去左上角的返回键 —— 直接吃掉
+                    if (isAtColumnEdge(-1)) return true
                 }
 
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -406,6 +633,8 @@ class EpisodesActivity : AppCompatActivity() {
                         moveSeasonFocus(1)
                         return true
                     }
+                    // 末列往右同理：默认搜索会跳到右上角「收藏」，很突兀
+                    if (isAtColumnEdge(1)) return true
                 }
             }
         }
@@ -421,6 +650,24 @@ class EpisodesActivity : AppCompatActivity() {
         seasonChips[target].second.requestFocus()
     }
 
+    /**
+     * 焦点是否已经顶到网格的列边界。
+     *
+     * 网格只处理「列内移动」，越界的方向键直接吃掉：
+     * 这台固件的 FocusFinder 在末列按右键会挑中右上角的「收藏」，
+     * 在首列按左键会挑中返回键 —— 都是离得很远、完全不符合预期的跳转。
+     *
+     * @param delta -1 表示往左，1 表示往右
+     */
+    private fun isAtColumnEdge(delta: Int): Boolean {
+        val focused = binding.grid.findFocus() ?: return false
+        val position = binding.grid.getChildAdapterPosition(focused)
+        if (position == RecyclerView.NO_POSITION) return false
+        val span = (binding.grid.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+        val column = position % span
+        return if (delta < 0) column == 0 else column == span - 1 || position + 1 >= episodes.size
+    }
+
     private fun isTopRow(focused: View): Boolean {
         val position = binding.grid.getChildAdapterPosition(focused)
         if (position == RecyclerView.NO_POSITION) return true
@@ -429,7 +676,7 @@ class EpisodesActivity : AppCompatActivity() {
     }
 
     private fun isInButtonRow(): Boolean =
-        binding.btnView.hasFocus() || binding.btnCover.hasFocus() || binding.btnRescan.hasFocus()
+        binding.btnPlay.hasFocus() || binding.btnRestart.hasFocus()
 
     private fun focusFirstItem() {
         val lm = binding.grid.layoutManager
@@ -487,7 +734,7 @@ class EpisodesActivity : AppCompatActivity() {
         val labels = arrayOf(
             getString(R.string.episode_menu_cover),
             getString(R.string.episode_menu_set_collection),
-            getString(R.string.episode_menu_rescrape)
+            getString(R.string.episodes_menu_view)
         )
         AlertDialog.Builder(this)
             .setTitle(item.displayTitle)
@@ -495,10 +742,7 @@ class EpisodesActivity : AppCompatActivity() {
                 when (which) {
                     0 -> showEpisodeCoverMenu(item)
                     1 -> copyCurrentPoster(item, toCollection = true)
-                    2 -> {
-                        ServiceLocator.scraper.scrapeCollectionAsync(collectionId)
-                        toast(getString(R.string.episodes_rescrape_started))
-                    }
+                    2 -> toggleViewMode()
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -545,7 +789,7 @@ class EpisodesActivity : AppCompatActivity() {
                 toast("正在截取画面…")
                 lifecycleScope.launch {
                     val ok = withContext(Dispatchers.IO) {
-                        val dest = ServiceLocator.scraper.posterFile(System.currentTimeMillis())
+                        val dest = CoverHelper.customPosterFile(applicationContext)
                         CoverHelper.extractFrame(video, fixed[which], dest).takeIf { it }?.let { dest }
                     }
                     if (ok != null) onPicked(ok) else toast("截取失败，换个时间点试试")
@@ -568,7 +812,7 @@ class EpisodesActivity : AppCompatActivity() {
                 val source = images[which]
                 lifecycleScope.launch {
                     val dest = withContext(Dispatchers.IO) {
-                        val out = ServiceLocator.scraper.posterFile(System.currentTimeMillis())
+                        val out = CoverHelper.customPosterFile(applicationContext)
                         if (CoverHelper.importImage(source, out)) out else null
                     }
                     if (dest != null) onPicked(dest) else toast("图片读取失败")
@@ -578,17 +822,21 @@ class EpisodesActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 把选好的临时图片落到最终位置并写库 */
+    /** 把选好的临时图片落到最终位置并写库；合集封面还会回写 poster.jpg 到媒体文件夹 */
     private fun applyCover(temp: File, item: MediaItemEntity, toCollection: Boolean) {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     if (toCollection) {
-                        val dest = ServiceLocator.scraper.collectionPosterFile(collectionId)
+                        val dest = CoverHelper.collectionPosterFile(applicationContext, collectionId)
                         temp.copyTo(dest, overwrite = true)
                         ServiceLocator.repository.updateCollectionPoster(collectionId, dest.absolutePath)
+                        // 封面的家在文件夹：顺手写一份 poster.jpg，重装 / 换设备都不丢
+                        ServiceLocator.repository.collection(collectionId)?.dirPath?.let { dir ->
+                            runCatching { temp.copyTo(File(dir, "poster.jpg"), overwrite = true) }
+                        }
                     } else {
-                        val dest = ServiceLocator.scraper.posterFile(item.id)
+                        val dest = CoverHelper.posterFile(applicationContext, item.id)
                         temp.copyTo(dest, overwrite = true)
                         ServiceLocator.repository.setMediaPoster(item.id, dest.absolutePath)
                     }
@@ -612,9 +860,12 @@ class EpisodesActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 if (toCollection) {
-                    val dest = ServiceLocator.scraper.collectionPosterFile(collectionId)
+                    val dest = CoverHelper.collectionPosterFile(applicationContext, collectionId)
                     File(poster).copyTo(dest, overwrite = true)
                     ServiceLocator.repository.updateCollectionPoster(collectionId, dest.absolutePath)
+                    ServiceLocator.repository.collection(collectionId)?.dirPath?.let { dir ->
+                        runCatching { File(poster).copyTo(File(dir, "poster.jpg"), overwrite = true) }
+                    }
                 } else {
                     ServiceLocator.repository.setMediaPoster(item.id, poster)
                 }
@@ -651,6 +902,6 @@ class EpisodesActivity : AppCompatActivity() {
         const val EXTRA_SERIES_TITLE = "extra_series_title"
         private const val VIEW_LIST = 0
         private const val VIEW_CARD = 1
-        private const val SPAN_COUNT = 4
+        private const val SPAN_COUNT = 6
     }
 }

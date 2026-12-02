@@ -7,7 +7,6 @@ import android.util.Log
 import com.kidstv.player.data.MediaRepository
 import com.kidstv.player.data.SettingsStore
 import com.kidstv.player.data.db.MediaItemEntity
-import com.kidstv.player.scrape.CoverHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,11 +32,14 @@ data class ScanResult(val found: Int, val added: Int, val skipped: Int = 0)
 /**
  * U 盘扫描：枚举配置目录 → 解析文件名 → 探测编码 → 入库。
  * 全部在 IO 线程串行执行，1.5GB 机型上刻意不做并行，避免 I/O 抖动。
+ *
+ * 扫完顺带导入目录里的封面与 nfo 信息（封面兜底交给 [CoverGenerator]）。
  */
 class UsbScanner(
     private val context: Context,
     private val repository: MediaRepository,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    private val coverGenerator: CoverGenerator
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -97,6 +99,9 @@ class UsbScanner(
         val coverChecked = HashSet<Long>()
         var covers = 0
 
+        // 视频级 nfo（同名 .nfo）：带简介/年份的，扫描结束后统一写库
+        val nfoMeta = HashMap<Long, NfoData>()
+
         suspend fun flush() {
             if (pending.isEmpty()) return
             added += repository.saveScanned(pending.toList())
@@ -122,11 +127,13 @@ class UsbScanner(
                         naming.season
                     ).also { collectionCache[dirPath] = it }
 
-                    // 合集封面：目录里的 poster.jpg / cover.png，扫完就能显示，不用等刮削
-                    if (coverChecked.add(collectionId) &&
-                        importCollectionCover(collectionId, file.parentFile)
-                    ) {
-                        covers++
+                    // 合集封面 + 合集信息（nfo）：目录约定里它们都放在合集目录，
+                    // 扫完就能显示，截帧只是没放图时的兜底
+                    if (coverChecked.add(collectionId)) {
+                        if (importCollectionCover(collectionId, file.parentFile, root)) {
+                            covers++
+                        }
+                        importCollectionInfo(collectionId, file.parentFile, root)
                     }
 
                     // 先按路径找自己；找不到说明文件被挪过位置（整理目录 / 换盘），
@@ -134,10 +141,20 @@ class UsbScanner(
                     val existing = repository.mediaByPath(file.absolutePath)
                         ?: repository.movedMedia(file, reusedIds)?.also { reusedIds.add(it.id) }
 
-                    pending.add(
-                        toEntity(file, parsed, collectionId, existing, naming, existing?.id)
-                            .also { seenIds.add(it.id) }
-                    )
+                    val entity = toEntity(file, parsed, collectionId, existing, naming, existing?.id)
+                        .also { seenIds.add(it.id) }
+                    pending.add(entity)
+
+                    // 视频级 nfo：简介 / 年份补进来（标题仍以文件名为准，nfo 会在重扫时被覆盖）
+                    val itemNfo = runCatching {
+                        val nfoFile = NfoParser.findNfo(file)
+                        if (nfoFile != null) NfoParser.parse(nfoFile) else null
+                    }.getOrNull()
+                    if (itemNfo != null &&
+                        (!itemNfo.overview.isNullOrBlank() || !itemNfo.year.isNullOrBlank())
+                    ) {
+                        nfoMeta[entity.id] = itemNfo
+                    }
                     found++
                 }
                 if (pending.size >= BATCH_SIZE) {
@@ -147,6 +164,8 @@ class UsbScanner(
             }
         }
         flush()
+
+        applyNfoMeta(nfoMeta)
 
         repository.refreshOnlineState(seenIds.toList())
         repository.cleanupEmptyCollections()
@@ -167,7 +186,26 @@ class UsbScanner(
         // 改为扫描结束后后台补全，列表先出来，时长稍后自动填上。
         scope.launch { probeMissing() }
 
+        // 封面兜底（截帧 + 回写文件夹）：同样放后台，列表先用目录里现成的封面
+        scope.launch { runCatching { coverGenerator.generate() } }
+
         return ScanResult(found, added, skipped)
+    }
+
+    /** 扫描收集到的视频级 nfo 统一写库：只补空值，不覆盖已有信息 */
+    private suspend fun applyNfoMeta(meta: Map<Long, NfoData>) {
+        if (meta.isEmpty()) return
+        var applied = 0
+        meta.forEach { (id, nfo) ->
+            val current = repository.media(id) ?: return@forEach
+            val overview = nfo.overview?.takeIf { it.isNotBlank() } ?: current.overview
+            val year = nfo.year?.takeIf { it.isNotBlank() } ?: current.year
+            if (overview != current.overview || year != current.year) {
+                repository.saveScrape(id, current.posterPath, overview, year, current.tmdbId)
+                applied++
+            }
+        }
+        if (applied > 0) Log.i(TAG, "NFO 信息导入：$applied 条")
     }
 
     /** 后台补齐扫描阶段跳过的编码/分辨率/时长 */
@@ -188,8 +226,8 @@ class UsbScanner(
      * 从合集目录里导入封面。
      *
      * 目录约定里封面就是家长自己放的 poster.jpg（通常已是 16:9），
-     * 扫描阶段直接拷到应用私有目录，首页立刻有图，
-     * 也就省掉了「逐集截帧」这种既慢又糊的兜底流程。
+     * 扫描阶段直接拷到应用私有目录，首页立刻有图。
+     * 分季剧的封面通常放在剧名层（`剧名/poster.jpg`），所以从视频目录一路向上找。
      *
      * 已有封面时只在两种情况下重导：
      *   1. 这张封面本来就是我们从这个目录导进去的（`posters/c<id>.jpg`）；
@@ -198,11 +236,10 @@ class UsbScanner(
      *
      * @return 是否真的写入了新封面
      */
-    private suspend fun importCollectionCover(collectionId: Long, dir: File?): Boolean {
-        if (dir == null) return false
+    private suspend fun importCollectionCover(collectionId: Long, dir: File?, root: File): Boolean {
         val collection = repository.collection(collectionId) ?: return false
         val dest = File(File(context.filesDir, "posters").apply { mkdirs() }, "c$collectionId.jpg")
-        val source = CoverHelper.preferredImage(CoverHelper.localImages(dir)) ?: return false
+        val source = CoverHelper.findPosterUpward(dir, root.absolutePath) ?: return false
 
         val current = collection.posterPath
         if (!current.isNullOrBlank() && File(current).exists()) {
@@ -217,6 +254,36 @@ class UsbScanner(
             repository.updateCollectionPoster(collectionId, dest.absolutePath)
         }
         return true
+    }
+
+    /**
+     * 从合集目录（含分季结构的上层）导入合集信息（tvshow.nfo）。
+     *
+     * 简介（plot）只补空值：家长在网页端改过的简介不会被重扫覆盖。
+     */
+    private suspend fun importCollectionInfo(collectionId: Long, dir: File?, root: File) {
+        val dirs = upwardDirs(dir, root.absolutePath)
+        val nfo = NfoParser.findCollectionNfo(dirs) ?: return
+        val data = runCatching { NfoParser.parse(nfo) }.getOrNull() ?: return
+        if (!data.overview.isNullOrBlank()) {
+            repository.fillCollectionOverview(collectionId, data.overview)
+        }
+    }
+
+    /** 从视频目录到扫描根的目录链（含自身），找合集级文件用 */
+    private fun upwardDirs(dir: File?, rootPath: String?): List<File> {
+        val out = ArrayList<File>(4)
+        var node: File? = dir?.absoluteFile
+        val root = rootPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        var hops = 0
+        while (node != null && hops < 4) {
+            out.add(node)
+            val path = node.absolutePath.trimEnd('/')
+            if (root != null && path == root) break
+            node = node.parentFile
+            hops++
+        }
+        return out
     }
 
     /**

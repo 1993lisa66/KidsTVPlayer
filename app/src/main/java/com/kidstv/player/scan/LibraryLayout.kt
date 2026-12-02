@@ -23,7 +23,7 @@ import java.io.File
  * ```
  *
  * 分类不再靠关键词猜：目录结构本身就是分类表，
- * 只有「合集直接放在扫描根下」时才回落到 [com.kidstv.player.scrape.CategoryClassifier]。
+ * 只有「合集直接放在扫描根下」时才回落到 [CategoryClassifier]。
  */
 object LibraryLayout {
 

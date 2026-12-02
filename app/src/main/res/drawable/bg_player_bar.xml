@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放器底部控制条：94% 层色 + 1dp 描边，圆角 4dp（PS-04） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/layer_bar" />
+    <corners android:radius="@dimen/radius_unified" />
+    <stroke
+        android:width="@dimen/hairline"
+        android:color="@color/stroke_row" />
+</shape>

@@ -3,10 +3,12 @@ package com.kidstv.player.ui
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.kidstv.player.R
 import com.kidstv.player.data.db.MediaItemEntity
 import com.kidstv.player.databinding.ItemEpisodeCardBinding
 import com.kidstv.player.util.Formats
@@ -40,23 +42,32 @@ class EpisodeCardAdapter(
         fun bind(item: MediaItemEntity, position: Int) {
             val label = Formats.episodeLabel(item.season, item.episode)
                 .ifBlank { "${position + 1}" }
-            binding.badge.text = label
-            binding.badge.isVisible = true
             binding.title.text = item.displayTitle
 
+            // 角标只保留「集号 / 已看完」：不再用「看到这里」文案占住封面左上角，
+            // 正在观看的状态由底部进度条表达，视觉更干净。
+            binding.badge.text = if (item.finished) {
+                binding.root.context.getString(R.string.episode_badge_finished)
+            } else {
+                label
+            }
+            binding.badge.setBackgroundResource(R.drawable.bg_ep_badge)
+            binding.badge.setTextColor(
+                ContextCompat.getColor(
+                    binding.root.context,
+                    if (item.finished) R.color.safe else R.color.text_2
+                )
+            )
+
             // 与首页同一套加载策略：同图不重解、无动画，避免写库重绑时封面闪占位底色
-            CollectionAdapter.loadPoster(binding.poster, item.posterPath)
+            loadPoster(binding.poster, item.posterPath)
 
-            val watched = item.positionMs > 5_000L || item.finished
-            binding.progress.isVisible = watched
-            if (watched) {
-                binding.progress.text = when {
-                    item.finished -> "已看完"
-                    item.durationMs > 0L ->
-                        "${Formats.clock(item.positionMs)} / ${Formats.clock(item.durationMs)}"
-
-                    else -> "已看到 ${Formats.clock(item.positionMs)}"
-                }
+            val inProgress = !item.finished && item.positionMs > 5_000L
+            binding.progress.isVisible = inProgress
+            if (inProgress && item.durationMs > 0L) {
+                binding.progress.max = 1000
+                binding.progress.progress =
+                    (item.positionMs * 1000 / item.durationMs).toInt().coerceIn(0, 1000)
             }
 
             binding.root.setOnClickListener { onClick(item) }
@@ -64,11 +75,7 @@ class EpisodeCardAdapter(
                 onLongClick(item)
                 true
             }
-            binding.root.onFocusChangeListener = View.OnFocusChangeListener { view, hasFocus ->
-                val scale = if (hasFocus) 1.07f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
-                view.elevation = if (hasFocus) 16f else 0f
-            }
+            FocusFx.attach(binding.root)
         }
     }
 
