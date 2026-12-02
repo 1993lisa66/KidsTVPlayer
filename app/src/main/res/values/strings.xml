@@ -28,6 +28,8 @@
 
     <string name="main_parent">家长</string>
     <string name="main_history">历史</string>
+    <string name="main_live">直播</string>
+    <string name="main_cloud">网盘</string>
 
     <!-- 直播频道页（全部展示，进门要家长 PIN） -->
     <string name="live_title">直播</string>
@@ -160,9 +162,6 @@
     <string name="parent_group_more">更多设置</string>
     <string name="parent_group_content">内容维护</string>
     <string name="parent_group_guard">家长管控</string>
-    <string name="parent_group_external">外部内容</string>
-    <string name="parent_label_cloud">浏览网盘上的全部视频</string>
-    <string name="parent_label_live">播放 M3U 订阅频道</string>
     <string name="parent_row_session">观看时长</string>
     <string name="parent_row_daily">每日上限</string>
     <string name="parent_row_cooldown">冷却间隔</string>
@@ -193,11 +192,9 @@
     <string name="player_connecting">正在连接网盘…</string>
     <string name="parent_remote_idle">网盘：未配置（在网页端选协议、填地址和账号）</string>
     <string name="parent_remote_off">网盘：已配置但未启用</string>
-    <string name="parent_remote_browse_ready">%1$s：%2$s · 点右边进网盘按需播放</string>
-    <string name="parent_open_cloud">打开网盘</string>
+    <string name="parent_remote_browse_ready">%1$s：%2$s · 从首页顶栏「网盘」进入</string>
     <string name="parent_desc_rescan">重新扫描全部媒体</string>
     <string name="parent_desc_reset">把今日已看的分钟数清零</string>
-    <string name="parent_open_live">进入直播</string>
 
     <string name="player_osd_forward">快进 %1$d 秒</string>
     <string name="player_osd_backward">快退 %1$d 秒</string>

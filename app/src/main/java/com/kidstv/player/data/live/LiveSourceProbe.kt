@@ -45,18 +45,25 @@ object LiveSourceProbe {
         val fallback = sources.firstOrNull().orEmpty()
         if (sources.size <= 1) return fallback
 
-        val hit = withTimeoutOrNull(BUDGET_MS) {
+        // 取「排得最靠前的活地址」，不是「最先回话的地址」。
+        // 原来谁先回就用谁，结果每次起播都可能落到一路 720P 的境外镜像上：
+        // 它回话快，但清晰度排在 1080P 后面。sources 已经按清晰度排好序，
+        // 这里只需要在活着的那几路里挑索引最小的。
+        val candidates = sources.take(PROBE_COUNT)
+        val index = withTimeoutOrNull(BUDGET_MS) {
             coroutineScope {
-                val channel = Channel<String>(Channel.CONFLATED)
-                sources.take(PROBE_COUNT).forEach { url ->
-                    launch(Dispatchers.IO) {
-                        if (alive(url)) channel.trySend(url)
-                    }
+                val hits = Channel<Int>(Channel.UNLIMITED)
+                candidates.forEachIndexed { i, url ->
+                    launch(Dispatchers.IO) { if (alive(url)) hits.trySend(i) }
                 }
-                channel.receive()
+                // 等齐这几路的结果再挑（总预算仍是 BUDGET_MS）：
+                // 「谁先回话」是网络快慢，和清晰度无关，不能拿它当选择依据
+                val seen = ArrayList<Int>(candidates.size)
+                repeat(candidates.size) { seen += hits.receive() }
+                seen.minOrNull() ?: -1
             }
         }
-        return hit ?: fallback
+        return candidates.getOrNull(index ?: -1) ?: fallback
     }
 
     /**

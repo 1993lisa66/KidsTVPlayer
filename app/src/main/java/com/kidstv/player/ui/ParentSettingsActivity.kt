@@ -1,6 +1,5 @@
 package com.kidstv.player.ui
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -63,8 +62,7 @@ class ParentSettingsActivity : BaseActivity() {
         get() = listOf(
             binding.rowSession, binding.rowDaily,
             binding.rowCooldown, binding.rowDifficulty,
-            binding.fnRescan.btnRescan, binding.fnReset.btnReset,
-            binding.fnCloud.btnCloud, binding.fnLive.btnLive
+            binding.fnRescan.btnRescan, binding.fnReset.btnReset
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
@@ -113,13 +111,6 @@ class ParentSettingsActivity : BaseActivity() {
 
             binding.fnRescan.btnRescan.setOnClickListener { rescan() }
             binding.fnReset.btnReset.setOnClickListener { resetToday() }
-            // 网盘 / 直播两个独立入口：本页已在家长 PIN 门后，进来免二次验证
-            binding.fnCloud.btnCloud.setOnClickListener {
-                startActivity(Intent(applicationContext, RemoteBrowserActivity::class.java))
-            }
-            binding.fnLive.btnLive.setOnClickListener {
-                startActivity(Intent(applicationContext, LiveActivity::class.java))
-            }
 
             refreshUsage()
             renderAlistStatus()

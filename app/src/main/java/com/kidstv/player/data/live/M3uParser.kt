@@ -123,6 +123,8 @@ object M3uParser {
     private fun sortByQuality(sources: List<String>): List<String> =
         sources.sortedByDescending { qualityScore(it) }
 
+    fun qualityOf(url: String): Int = qualityScore(url)
+
     private fun qualityScore(url: String): Int {
         val value = url.lowercase()
         return when {

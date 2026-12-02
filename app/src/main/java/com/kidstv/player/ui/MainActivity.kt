@@ -134,11 +134,18 @@ class MainActivity : BaseActivity() {
 
         // 家长设置做成可见入口：遥控器长按 MENU 在部分小米固件上取不到长按事件。
         // 顶部不再放「刷新」：扫描入口收进家长中心（那里还能顺带重刮封面）。
-        // 进入流程与网盘一致：先过 PIN，答对才进页面。
+        // 家长页仍走 PIN：里面是时长、冷却、扫描这类能改规则的东西。
         binding.btnParent.setOnClickListener { openWithPin(R.string.parent_pin_title) {
             startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
         } }
-        // 网盘 / 直播入口已收进家长设置页（家长页本身就在 PIN 门后，免二次验证）。
+        // 网盘 / 直播已从家长页搬到首页顶栏：它们是「看什么」而不是「怎么管」，
+        // 孩子自己能点，所以不进 PIN 门；家长页只留时长、冷却、扫描这类管控项。
+        binding.btnLive.setOnClickListener {
+            startActivity(Intent(this, LiveActivity::class.java))
+        }
+        binding.btnCloud.setOnClickListener {
+            startActivity(Intent(this, RemoteBrowserActivity::class.java))
+        }
         // 空状态里的按钮也走同一道 PIN，避免孩子直接进设置页。
         binding.btnEmptyParent.setOnClickListener { openWithPin(R.string.parent_pin_title) {
             startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
@@ -147,8 +154,6 @@ class MainActivity : BaseActivity() {
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
-        // 网盘入口只留在家长设置页：首页不放任何 alist / WebDAV 入口，
-        // 已同步的网盘视频也被数据源挡在首页之外（见 MediaRepository.observeCollections）。
 
         ensurePermission()
         observeCollections()
@@ -197,7 +202,7 @@ class MainActivity : BaseActivity() {
         }, AUTO_START_DELAY_MS)
     }
 
-    /** 过家长 PIN 后执行动作：网盘 / 直播这类儿童不该无门槛进入的入口统一走这里 */
+    /** 过家长 PIN 后执行动作：只留「家长设置」这类管控入口，内容入口（直播 / 网盘）不走这里 */
     private fun openWithPin(titleRes: Int, onSuccess: () -> Unit) {
         lifecycleScope.launch {
             val changed = ServiceLocator.settings.pinChanged()

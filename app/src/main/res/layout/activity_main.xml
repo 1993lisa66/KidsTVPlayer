@@ -52,11 +52,37 @@
                 android:textSize="@dimen/text_title"
                 android:textStyle="bold" />
 
+            <!--
+                顶栏顺序：直播 / 网盘 / 历史 / 家长。
+                直播与网盘是孩子自己会用的内容入口（不当成家长设置的一部分），
+                所以放在首页、不套 PIN；历史 / 家长仍要验证。
+            -->
+            <Button
+                android:id="@+id/btn_live"
+                style="@style/WidgetHeaderAction"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/header_action_h"
+                android:drawableStart="@drawable/ic_live"
+                android:nextFocusLeft="@id/btn_live"
+                android:text="@string/main_live"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_cloud"
+                style="@style/WidgetHeaderAction"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/header_action_h"
+                android:layout_marginStart="@dimen/space_4"
+                android:drawableStart="@drawable/ic_cloud"
+                android:text="@string/main_cloud"
+                android:textAllCaps="false" />
+
             <Button
                 android:id="@+id/btn_history"
                 style="@style/WidgetHeaderAction"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/header_action_h"
+                android:layout_marginStart="@dimen/space_4"
                 android:drawableStart="@drawable/ic_history"
                 android:text="@string/main_history"
                 android:textAllCaps="false" />
@@ -68,6 +94,7 @@
                 android:layout_height="@dimen/header_action_h"
                 android:layout_marginStart="@dimen/space_4"
                 android:drawableStart="@drawable/ic_parent"
+                android:nextFocusRight="@id/btn_parent"
                 android:text="@string/main_parent"
                 android:textAllCaps="false" />
         </LinearLayout>

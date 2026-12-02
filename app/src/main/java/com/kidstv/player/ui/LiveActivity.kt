@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -31,6 +32,7 @@ import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.live.LiveChannel
 import com.kidstv.player.data.live.LiveQueue
+import com.kidstv.player.data.live.M3uParser
 import com.kidstv.player.databinding.ActivityLiveBinding
 import com.kidstv.player.web.LanServer
 import kotlinx.coroutines.launch
@@ -156,6 +158,9 @@ class LiveActivity : BaseActivity() {
         if (!advancePreviewSource()) showPreviewFailed()
     }
 
+    /** 当前预览流实测画质（1080P / 720P …），没有结果时为 null */
+    private var previewQuality: String? = null
+
     private val previewListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
@@ -171,6 +176,10 @@ class LiveActivity : BaseActivity() {
                     binding.previewStatus.setText(R.string.live_preview_connecting)
                 }
             }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            setPreviewQuality(qualityLabel(videoSize.width, videoSize.height))
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -441,6 +450,41 @@ class LiveActivity : BaseActivity() {
         previewHandler.postDelayed(previewDebounce, if (force) 0L else PREVIEW_DEBOUNCE_MS)
     }
 
+    /** 信息卡副行：第 N / M 台 · 分组（+ 实测画质） */
+    private fun renderInfoMeta(channel: LiveChannel) {
+        val meta = getString(
+            R.string.live_info_meta,
+            numbers[channel.key] ?: 0,
+            allChannels.size,
+            currentGroupLabel()
+        )
+        binding.previewIndex.text = previewQuality?.let { "$meta\u3000·\u3000$it" } ?: meta
+    }
+
+    /**
+     * 画质标签。
+     *
+     * 只用于「让人知道自己看到的是几 P」：IPTV 源的清晰度差得很远，
+     * 一路 480P 的镜像是糊的，但界面上原来没有任何线索说明这是源的问题。
+     */
+    private fun qualityLabel(width: Int, height: Int): String? {
+        if (width <= 0 || height <= 0) return null
+        return when {
+            height >= 2000 -> "4K"
+            height >= 1000 -> "1080P"
+            height >= 700 -> "720P"
+            height >= 400 -> "480P"
+            else -> "${height}P"
+        }
+    }
+
+    private fun setPreviewQuality(label: String?) {
+        if (previewQuality == label) return
+        previewQuality = label
+        val channel = currentPreviewChannel() ?: return
+        renderInfoMeta(channel)
+    }
+
     private fun startPreview(channel: LiveChannel, force: Boolean) {
         if (isFinishing || isDestroyed) return
         // 同一个台已经在放，不重来一遍（重来会黑一下）
@@ -451,16 +495,11 @@ class LiveActivity : BaseActivity() {
         previewReady = false
         previewHandler.removeCallbacks(previewWatchdog)
 
-        val number = numbers[channel.key] ?: 0
         // 信息卡：台名 + 「第 N / M 台 · 分组」。稿面这一格是 EPG 时段与简介，
         // 没接 EPG 之前先填我们确实知道的内容，不编造节目表
         binding.previewName.text = channel.name
-        binding.previewIndex.text = getString(
-            R.string.live_info_meta,
-            number,
-            allChannels.size,
-            currentGroupLabel()
-        )
+        previewQuality = null
+        renderInfoMeta(channel)
         binding.infoCard.isVisible = true
         bindPreviewLogo(channel)
 
@@ -541,6 +580,10 @@ class LiveActivity : BaseActivity() {
         val remembered = goodSources[channel.name]
         if (remembered == null || channel.sources.firstOrNull() == remembered) return channel.sources
         if (remembered !in channel.sources) return channel.sources
+        // 记住的源只在「不比别的最好的差」时才提到最前。
+        // 否则一路早先碰巧能播的 480P 会永远压着 1080P，换台越多越糊。
+        val best = channel.sources.maxOf { M3uParser.qualityOf(it) }
+        if (M3uParser.qualityOf(remembered) < best) return channel.sources
         return listOf(remembered) + channel.sources.filterNot { it == remembered }
     }
 
