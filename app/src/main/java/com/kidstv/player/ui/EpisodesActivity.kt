@@ -637,7 +637,7 @@ class EpisodesActivity : BaseActivity() {
                         moveSeasonFocus(1)
                         return true
                     }
-                    // 末列往右同理：默认搜索会跳到右上角「收藏」，很突兀
+                    // 末列往右同理：默认搜索会跳到上方按钮行，很突兀
                     if (isAtColumnEdge(1)) return true
                 }
             }
@@ -658,7 +658,7 @@ class EpisodesActivity : BaseActivity() {
      * 焦点是否已经顶到网格的列边界。
      *
      * 网格只处理「列内移动」，越界的方向键直接吃掉：
-     * 这台固件的 FocusFinder 在末列按右键会挑中右上角的「收藏」，
+     * 这台固件的 FocusFinder 在末列按右键会挑中上方操作行的按钮，
      * 在首列按左键会挑中返回键 —— 都是离得很远、完全不符合预期的跳转。
      *
      * @param delta -1 表示往左，1 表示往右
@@ -680,7 +680,7 @@ class EpisodesActivity : BaseActivity() {
     }
 
     private fun isInButtonRow(): Boolean =
-        binding.btnPlay.hasFocus() || binding.btnRestart.hasFocus()
+        binding.btnPlay.hasFocus() || binding.btnRestart.hasFocus() || binding.btnFav.hasFocus()
 
     private fun focusFirstItem() {
         val lm = binding.grid.layoutManager

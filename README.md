@@ -2,41 +2,26 @@
 
 给电视用的儿童播放器。U 盘和网盘里的动画按目录整理成海报墙，看够时长弹出猫咪插画，答对一道算术题才能继续；顶栏还能看电视直播。
 
-为小米电视 MiTV-ASTP0（Android 9 / armeabi-v7a / 1.5GB 内存）实测打磨，全程遥控器可操作。Kotlin + Media3，release APK 27MB。
+为小米电视 MiTV-ASTP0（Android 9 / armeabi-v7a / 1.5GB 内存）实测打磨，全程遥控器可操作。Kotlin + Media3/ExoPlayer + libVLC 兜底，release APK 约 27MB。
 
-**[下载 APK](https://github.com/1993lisa66/KidsTVPlayer/releases/latest)** · [变更记录](docs/CHANGELOG.md) · [实现细节](docs/ARCHITECTURE.md)
-
-![首页](docs/preview/01-home.jpg)
-
-## 界面
-
-| | |
-|:--:|:--:|
-| ![首页](docs/preview/01-home.jpg)<br>**首页** 继续观看 + 全部影片 | ![合集](docs/preview/02-collection.jpg)<br>**合集** 简介、续播、选集网格 |
-| ![播放](docs/preview/03-player.jpg)<br>**播放** 顶部标题常驻，OK 暂停出控制条 | ![直播](docs/preview/04-live.jpg)<br>**直播** 分组 + 频道列表 + 实时预览 |
-| ![直播全屏](docs/preview/05-live-fullscreen.jpg)<br>**直播全屏** OK 呼出半透明浮层 | ![历史](docs/preview/06-history.jpg)<br>**历史** 按今天/昨天/更早分组 |
-| ![家长设置](docs/preview/08-parent-settings.jpg)<br>**家长设置** 左右键改档位，含网页端地址 | ![休息](docs/preview/09-rest.jpg)<br>**休息插画** 长按 OK 答题继续 |
+**[下载 APK](https://github.com/1993lisa66/KidsTVPlayer/releases/latest)**
 
 ## 功能
 
 - **本地片库** —— 插 U 盘自动扫描，`分类 / 合集 / 视频` 两层目录直接变成分类条和海报墙；目录里的 `poster.jpg` 就是封面，没有则截帧或走 TMDB。
 - **分季剧折叠** —— 一季一个目录，首页折成一张「10 季 · 274 集」，合集页左右键切季，跨季自动连播。
 - **继续观看 / 历史** —— 播到一半退出，首页第一张卡就是它；历史按今天/昨天/更早分组，保留最近 7 天，长按删除单条。
-- **网盘** —— Alist / OpenList / WebDAV，按需浏览点播，不并入媒体库；播放进度与观看计时照常。
+- **收藏合集** —— 合集详情页操作行里「收藏合集」，收藏后首页出现「我的收藏」分类；长按电视端可设置本集封面、切换卡片视图。
 - **电视直播** —— M3U 订阅或导入文件，内置 982 台；起播前并发探活并读 HLS 主列表的 `RESOLUTION`，按**实测**清晰度选源；换台保留上一帧不黑闪，数字键直接跳台。
-- **家长控制** —— 单轮时长、每日上限、答题冷却、算术难度四档，全部用左右键调；休息页只有插画，长按 OK 出题，进家长页要 PIN。
-- **网页端控制台** —— 手机浏览器打开 `http://<电视IP>:8900`，改所有需要打字的配置、上传整个文件夹、整理目录。
-- **双内核** —— ExoPlayer 硬解为主，解不了的（RMVB / WMV / 异常封装）自动切 libVLC 从同位置续播。
+- **网盘** —— Alist / OpenList / WebDAV，按需浏览点播，不并入媒体库；观看计时、休息遮罩照常生效。
+- **家长控制** —— 单轮时长、每日上限、答题冷却、算术难度四档；休息页只有插画，长按 OK 出题，进家长页要 PIN。
+- **网页端控制台** —— 同一 Wi-Fi 下浏览器打开 `http://<电视IP>:8900`，**无需密码**，可改所有需要打字的配置、上传整个文件夹、整理目录。仅家庭内网使用，不要暴露到公网。
 
 ## 安装
 
-```bash
-adb install -r KidsTVPlayer-v1.0.apk
-```
+从 [Releases](https://github.com/1993lisa66/KidsTVPlayer/releases/latest) 下载 APK，用 `adb install -r KidsTVPlayer-v1.0.apk` 安装，或拷到 U 盘用电视自带文件管理器打开（首次需允许「未知来源应用」）。
 
-或拷到 U 盘，用电视自带的文件管理器打开安装（首次需允许「未知来源应用」）。
-
-> APK 用本机自签名密钥签名，密钥不进仓库。换台机器重新打包会因签名不同无法覆盖安装，需先卸载。
+> APK 用本机自签名密钥签名，密钥不进仓库。换台机器重新打包会因签名不同无法覆盖安装，需先卸载。电视上若同时装有 debug 包，注意 debug 包名带 `.debug` 后缀，是另一个应用。
 
 ## 快速上手
 
@@ -57,13 +42,15 @@ adb install -r KidsTVPlayer-v1.0.apk
 
 ### 2. 电视上
 
-插 U 盘 → 打开应用 → 允许读取存储 → 顶栏「家长」输入 PIN（默认 `0000`）。设置页顶部会显示网页端地址和访问码。
+插 U 盘 → 打开应用 → 允许读取存储 → 顶栏「家长」输入 PIN（默认 `0000`）。设置页顶部会显示网页端地址。
 
 ### 3. 手机或电脑上
 
-同一个 Wi-Fi 下打开 `http://<电视IP>:8900`，输入电视上显示的访问码，然后填媒体目录、TMDB Key（可选）、观看规则。回电视点顶栏「刷新」，等底部状态栏的封面生成完成。
+同一个 Wi-Fi 下打开 `http://<电视IP>:8900`，直接填媒体目录、TMDB Key（可选）、观看规则。回电视点顶栏「刷新」，等底部状态栏的封面生成完成。
 
 > 电视遥控器没有输入法和数字键盘，TMDB Key、目录、精确分钟数这类需要打字的项在电视上根本输不进去 —— 所以电视端只保留左右键选档位，其余全部交给网页。
+
+网页端还提供独立的文件管理页（控制台「浏览目录 ↗」）：上传（含整个文件夹）、新建、改名、移动、删除、重扫，不用拔 U 盘。
 
 ### 遥控器
 
@@ -71,7 +58,7 @@ adb install -r KidsTVPlayer-v1.0.apk
 |---|---|---|
 | 首页 | 方向键 / OK | 选卡 / 进合集；分类条上按「下」回卡片 |
 | 首页 | 顶栏按钮 | 直播 · 网盘 · 历史 · 家长（直播与网盘不需要 PIN） |
-| 合集页 | 上 / 下 · 左右 | 选集 · 切季 |
+| 合集页 | 上 / 下 · 左右 | 选集 · 切季；操作行可「播放 / 从头播放 / 收藏合集」 |
 | 合集页 | 长按某一集 | 设置本集封面 / 用本集封面覆盖合集 / 切换卡片视图 |
 | 播放页 | ← / → | 快退 / 快进 10 秒（连按加长到 30 秒、1 分钟） |
 | 播放页 | ↑ / ↓ | 上一集 / 下一集 |
@@ -98,6 +85,7 @@ adb install -r KidsTVPlayer-v1.0.apk
 - 同一个台在聚合源里常写十几遍，解析时按「分组 + 台名」合并成一张卡，地址收进镜像列表，播不出来自动换下一个。
 - 收藏存的是「分组 / 台名」而不是播放地址 —— 聚合源的镜像几天换一批，存地址收藏一次就对不上了。
 - 网页端可以勾「打开应用直接看直播」，开机就进频道墙并自动起播（这时不再要求 PIN，适合把电视当直播盒子用）。
+- 进直播页本身要过家长 PIN（开了「开机即看」时绕过）。
 
 ## 网盘
 
@@ -125,57 +113,28 @@ adb install -r KidsTVPlayer-v1.0.apk
 
 ## 构建
 
-不需要 Android Studio。工具链全部装进 `tools/`（不写注册表、不改系统环境变量，删目录即卸载）：
+不需要 Android Studio，只需 Git Bash + Python，JDK / Android SDK / Gradle 由脚本装进 `tools/`：
 
 ```bash
-bash scripts/setup-env.sh        # 一次性：JDK17 + Android SDK + Gradle，约 600MB
-bash scripts/build.sh release    # 出 app/build/outputs/apk/release/app-release.apk
-bash scripts/adb-install.sh 192.168.1.50        # 连接电视 + 安装 + 启动
-bash scripts/adb-install.sh 192.168.1.50 --logcat
+bash scripts/setup-env.sh          # 一次性：下载工具链（约 600MB）
+bash scripts/build.sh release      # 出包：app/build/outputs/apk/release/app-release.apk
+bash scripts/build.sh debug        # 排障包（包名带 .debug）
+bash scripts/adb-install.sh <电视IP>          # adb 联网安装
+bash scripts/adb-install.sh <电视IP> --logcat # 实时日志
 ```
 
-| 项 | 版本 |
-|---|---|
-| AGP / Kotlin / KSP | 8.2.2 / 1.9.24 / 1.9.24-1.0.20 |
-| compileSdk / minSdk / targetSdk | 34 / 26 / **28** |
-| ABI | 仅 `armeabi-v7a` |
+技术栈：AGP 8.2.2 / Kotlin 1.9.24 / KSP / Gradle 8.4；compileSdk 34、minSdk 26、**targetSdk 28**（目标机 Android 9，可直接用 `File` 读 U 盘），仅 `armeabi-v7a`。仓库不含 `gradlew` 与 `gradle-wrapper.jar`，脚本直接调本地 Gradle。
 
-targetSdk 锁 28 是刻意选择：目标机是 Android 9，这样能直接用 `File` 读 U 盘，不需要 SAF，也避开 Android 12+ 的 exported 与前台服务类型限制。
-
-- **release 必须签名**，`build.sh` 首次运行会用 `keytool` 生成 `keystore/kidstv.jks`（30 年有效）并写入 `keystore.properties`，两者都在 `.gitignore` 里。**这个密钥要备份**，换了就无法覆盖安装。
-- 首次构建要拉依赖（阿里云镜像优先，失败回退官方源），约 3~10 分钟；之后增量约 30 秒。
-- 仓库不含 `gradlew`，脚本直接调 `tools/gradle-8.4/bin/gradle`。想恢复 wrapper：`tools/gradle-8.4/bin/gradle wrapper --gradle-version 8.4`。
-- 用 Android Studio 也可以直接 Open 该目录，会自动生成 `local.properties`。
-
-### 连不上电视
-
-| 现象 | 处理 |
-|---|---|
-| `failed to connect` | 先 `ping`；电视休眠就先唤醒 |
-| `unauthorized` | 电视端会弹窗，遥控器点「允许」 |
-| 端口不是 5555 | 开发者选项里看实际端口，`adb connect IP:端口` |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 签名变了，先 `--uninstall` 再装 |
-| `INSTALL_FAILED_NO_MATCHING_ABIS` | 本工程只出 `armeabi-v7a`，重新构建 |
+连不上 adb 时：先 `ping` 电视；`unauthorized` 在电视弹窗点「允许」；端口不是 5555 就在开发者选项里看实际端口；`INSTALL_FAILED_UPDATE_INCOMPATIBLE` 先 `--uninstall` 再装。
 
 ## 已知限制
 
 - **目录必须是「分类 / 合集 / 视频」两层**：合集散落在根目录时没有分类依据，只能靠关键词猜。
 - **字幕整体关闭**：ExoPlayer 的 SRT 在 55 寸上字号偏小、描边发虚，ASS 又不支持样式，索性不显示。
-- **网盘条目不进媒体库**：没有时长、不能截帧，封面只能靠 TMDB；播放是否流畅取决于网盘服务端带宽。
+- **网盘条目不进媒体库**：没有时长、不能截帧，封面只能靠 TMDB；是否流畅取决于服务端带宽。
 - **4K / AV1 / 10bit / RMVB 不保证播放**：能识别的会提示，走 libVLC 软解时 4K 会卡。
 - **U 盘 exFAT 上部分条目读不到**：名字过长或含特殊字符时 `readdir` 能列出但 `stat` 失败，扫描阶段会跳过并计数，把文件名改短即可。
-- **装机务必用 release 包**：debug 变体包名带 `.debug` 后缀，而且小米电视的「不合规应用」检查会把 debug 包删掉，`adb install` 却仍返回 `Success`。
-- **网页端只有 4~6 位访问码**，同 Wi-Fi 内可访问，不要暴露到公网。
-
-## 文档
-
-| 文件 | 内容 |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 代码结构、直播选源与网盘协议层、网页端接口、与方案文档的偏差 |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | 从 1.0 到 1.12.3 每轮改了什么、真机上踩到的坑 |
-| [design/UI-GAP-AUDIT.md](design/UI-GAP-AUDIT.md) | 界面逐屏审计与调整记录 |
-
-初版技术方案（v1.0，2026-11-03）与开发计划已按实现现状并入本 README、[ARCHITECTURE](docs/ARCHITECTURE.md) 与 [CHANGELOG](docs/CHANGELOG.md)，不再单独维护。
+- **网页端无鉴权**：同一 Wi-Fi 内任何设备都能改设置，切勿暴露到公网。
 
 ## 许可
 

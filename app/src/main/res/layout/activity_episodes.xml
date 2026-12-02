@@ -3,13 +3,13 @@
     合集详情页（PS-09 · screen-collection.html）
 
     稿面是绝对定位的三段式：
-      顶栏   返回 48/40 56² · 面包屑 124/48 · 收藏 right48/top40
+      顶栏   返回 48/40 56² · 面包屑 124/48
       hero   48/112 · 1824×450 · 竖版海报 300×450 · 信息从 348 起
       选集   标题 48/588 · 右侧统计 48/596 · 网格 48/640 · 6 列 272×153 间隔 24
 
     上一版是「横版封面 + 一行五个按钮 + 4 列小卡」的线性布局，
     和稿面不是一个东西，所以整体重排。工具类入口（切换视图 / 重新刮削）
-    并进了长按菜单——稿面这一页只有「继续播放 / 从头播放」两颗键。
+    并进了长按菜单——稿面这一页的操作行只有「播放 / 从头播放 / 收藏合集」三颗键。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -48,18 +48,6 @@
         android:maxLines="1"
         android:textColor="@color/text_3"
         android:textSize="@dimen/text_crumb" />
-
-    <Button
-        android:id="@+id/btn_fav"
-        style="@style/WidgetHeaderAction"
-        android:layout_width="wrap_content"
-        android:layout_height="@dimen/header_action_h"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="@dimen/ep_back_top"
-        android:layout_marginEnd="@dimen/safe_h"
-        android:drawableStart="@drawable/ic_heart"
-        android:text="@string/episodes_favorite"
-        android:textAllCaps="false" />
 
     <!-- hero：竖版海报 + 右侧信息 -->
     <FrameLayout
@@ -170,7 +158,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 操作行贴 hero 底：继续播放（主）+ 从头播放（次） -->
+        <!-- 操作行贴 hero 底：播放（主）+ 从头播放（次）+ 收藏合集（次） -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="@dimen/btn_h"
@@ -201,6 +189,19 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_1"
                 android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btn_fav"
+                style="@style/WidgetButtonFocus"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_h"
+                android:layout_marginStart="@dimen/space_4"
+                android:background="@drawable/bg_button_hero_ghost"
+                android:drawableStart="@drawable/ic_heart"
+                android:minWidth="@dimen/btn_min_w_hero"
+                android:text="@string/episodes_favorite"
+                android:textAllCaps="false"
+                android:textColor="@color/text_1" />
         </LinearLayout>
     </FrameLayout>
 

@@ -135,8 +135,8 @@
     <string name="episodes_menu_view">切换视图（卡片 / 列表）</string>
     <string name="episodes_play_resume">继续播放</string>
     <string name="episodes_play_start">从头播放</string>
-    <string name="episodes_favorite">收藏</string>
-    <string name="episodes_favorited">已收藏</string>
+    <string name="episodes_favorite">收藏合集</string>
+    <string name="episodes_favorited">已收藏合集</string>
     <string name="episodes_fav_added">已加入收藏</string>
     <string name="episodes_fav_removed">已取消收藏</string>
     <string name="episodes_no_episode">这个合集里还没有可播放的文件</string>
