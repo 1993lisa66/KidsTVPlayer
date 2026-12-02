@@ -316,6 +316,7 @@ class PlayerActivity : BaseActivity() {
 
             startWatchService()
             playFrom(savedPosition)
+            showKeysHintOnce()
             observeRestState()
             startProgressSaver()
         }
@@ -1420,6 +1421,27 @@ class PlayerActivity : BaseActivity() {
         binding.error.isVisible = true
     }
 
+    /**
+     * 首次播放给一次键位提示。
+     *
+     * 播放页没有常驻控制条：上下切集、MENU 倍速这些能力全在按键里，
+     * 不提示的话孩子只会用 OK 暂停。每个进程只提示一次，不反复打扰。
+     */
+    private fun showKeysHintOnce() {
+        if (keysHintShown) return
+        keysHintShown = true
+        osdHandler.postDelayed({
+            if (isFinishing || isDestroyed || liveUrl != null) return@postDelayed
+            // 用户已经自己按出别的 OSD 就不覆盖
+            if (binding.osd.isVisible) return@postDelayed
+            showOsd(
+                getString(R.string.player_keys_hint),
+                getString(R.string.player_keys_hint_sub),
+                4_000
+            )
+        }, KEYS_HINT_DELAY_MS)
+    }
+
     private fun launchRest(reason: RestReason) {
         startActivity(
             Intent(this, RestOverlayActivity::class.java)
@@ -1871,6 +1893,12 @@ class PlayerActivity : BaseActivity() {
 
         /** 顶部条展开期间的时钟刷新间隔 */
         private const val CLOCK_TICK_MS = 500L
+
+        /** 起播后多久给键位提示：等画面先出来，别一进页就盖住 */
+        private const val KEYS_HINT_DELAY_MS = 2_500L
+
+        /** 键位提示每个进程只给一次 */
+        @Volatile private var keysHintShown = false
 
         const val EXTRA_MEDIA_ID = "extra_media_id"
 

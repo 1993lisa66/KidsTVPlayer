@@ -88,6 +88,7 @@
         android:paddingBottom="@dimen/pg_stat_pad_v">
 
         <TextView
+            android:id="@+id/stat_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
@@ -155,7 +156,7 @@
         android:layout_marginTop="356dp" />
 
     <com.kidstv.player.ui.SelectRow
-        android:id="@+id/row_extra"
+        android:id="@+id/row_daily"
         android:layout_width="@dimen/pg_left_w"
         android:layout_height="@dimen/pg_row_h"
         android:layout_gravity="top|start"

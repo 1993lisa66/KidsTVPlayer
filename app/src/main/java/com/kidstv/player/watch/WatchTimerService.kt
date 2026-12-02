@@ -144,6 +144,7 @@ class WatchTimerService : Service() {
     private fun updateNotification() {
         val state = WatchController.state.value
         val text = when {
+            state.restReason == RestReason.DAILY -> getString(R.string.notif_daily)
             state.restReason != null -> getString(R.string.notif_rest)
             else -> getString(R.string.notif_text, Formats.watchTime(state.dailyTotalSec))
         }

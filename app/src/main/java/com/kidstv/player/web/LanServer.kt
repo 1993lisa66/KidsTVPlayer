@@ -279,12 +279,12 @@ class LanServer(
                     .put("sessionMinutes", config.sessionMinutes)
                     .put("cooldownSec", config.cooldownSec)
                     .put("difficulty", config.difficulty)
-                    .put("extraMinutes", config.extraMinutes)
+                    .put("dailyMinutes", config.dailyMinutes)
             )
             .put(
                 "counters",
                 JSONObject()
-                    // 今日已看只做统计，不参与任何锁定
+                    // 今日累计参与「每日上限」判定，本轮只决定单次休息
                     .put("dailyMin", counters.dailyTotalSec / 60)
                     .put("sessionMin", counters.accumulatedSec / 60)
                     .put("dayKey", counters.dayKey)
@@ -486,7 +486,7 @@ class LanServer(
             sessionMinutes = form.intOr("sessionMinutes", old.sessionMinutes),
             cooldownSec = form.intOr("cooldownSec", old.cooldownSec),
             difficulty = form.intOr("difficulty", old.difficulty),
-            extraMinutes = form.intOr("extraMinutes", old.extraMinutes)
+            dailyMinutes = form.intOr("dailyMinutes", old.dailyMinutes)
         )
         settings.saveConfig(updated)
         WatchController.applyConfig(settings.config(), settings.counters())

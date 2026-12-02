@@ -278,7 +278,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:focusable="true"
+        android:focusable="false"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:visibility="gone">
@@ -309,6 +309,17 @@
             android:text="@string/empty_note"
             android:textColor="@color/text_2"
             android:textSize="@dimen/text_caption" />
+
+        <Button
+            android:id="@+id/btn_empty_parent"
+            style="@style/WidgetButtonFocus"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/btn_h"
+            android:layout_marginTop="@dimen/space_6"
+            android:drawableStart="@drawable/ic_parent"
+            android:drawablePadding="@dimen/space_2"
+            android:text="@string/empty_action_parent"
+            android:textAllCaps="false" />
 
     </LinearLayout>
 

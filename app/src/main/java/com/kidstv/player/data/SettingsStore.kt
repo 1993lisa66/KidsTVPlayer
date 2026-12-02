@@ -25,19 +25,21 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 /**
  * 家长可配的观看时长策略。
  *
- * 只有「单次时长」这一道闸门：到点出题，答对再给一轮。
- * 每日总时长不再限制（只做统计，家长在网页端能看到今天看了多久），
- * 每次冷启动重新计时。
+ * 两道闸门：
+ *  · 单次时长：到点出题，答对再给一轮；
+ *  · 每日上限：按自然日累计，到量后答题也解不开，只能等跨天或家长重置。
+ *    0 表示不限（保留老配置的默认行为）。
  */
 data class WatchConfig(
     val sessionMinutes: Int = 30,
     val cooldownSec: Int = 0,
     /** 1 简单 / 2 中等 / 3 困难 */
     val difficulty: Int = 2,
-    /** 答对后续看分钟数，0 表示与 sessionMinutes 相同 */
-    val extraMinutes: Int = 0
+    /** 每日累计上限（分钟），0 = 不限 */
+    val dailyMinutes: Int = 0
 ) {
     val sessionSec: Long get() = sessionMinutes.coerceAtLeast(1) * 60L
+    val dailyLimitSec: Long get() = dailyMinutes.coerceAtLeast(0) * 60L
 }
 
 /** 计时计数器。accumulated 是本轮已看，dailyTotal 只用于「今天看了多久」的统计。 */
@@ -65,7 +67,7 @@ class SettingsStore(private val context: Context) {
             sessionMinutes = p[SESSION_MIN] ?: 30,
             cooldownSec = p[COOLDOWN] ?: 0,
             difficulty = p[DIFFICULTY] ?: 2,
-            extraMinutes = p[EXTRA_MIN] ?: 0
+            dailyMinutes = p[DAILY_MIN] ?: 0
         )
     }
 
@@ -201,7 +203,7 @@ class SettingsStore(private val context: Context) {
             p[SESSION_MIN] = config.sessionMinutes.coerceIn(1, 240)
             p[COOLDOWN] = config.cooldownSec.coerceIn(0, 600)
             p[DIFFICULTY] = config.difficulty.coerceIn(1, 3)
-            p[EXTRA_MIN] = config.extraMinutes.coerceIn(0, 120)
+            p[DAILY_MIN] = config.dailyMinutes.coerceIn(0, 720)
         }
     }
 
@@ -311,7 +313,8 @@ class SettingsStore(private val context: Context) {
         private val SESSION_MIN = intPreferencesKey("session_minutes")
         private val COOLDOWN = intPreferencesKey("cooldown_sec")
         private val DIFFICULTY = intPreferencesKey("difficulty")
-        private val EXTRA_MIN = intPreferencesKey("extra_minutes")
+        /** 每日累计上限（分钟），0 = 不限。取代已废弃的 extra_minutes。 */
+        private val DAILY_MIN = intPreferencesKey("daily_minutes")
         private val PIN = stringPreferencesKey("parent_pin")
         private val PIN_CHANGED = booleanPreferencesKey("pin_changed")
         private val EP_VIEW = intPreferencesKey("episode_view_mode")

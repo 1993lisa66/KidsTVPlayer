@@ -12,6 +12,7 @@ import com.bumptech.glide.Glide
 import com.kidstv.player.R
 import com.kidstv.player.data.db.CollectionWithCount
 import com.kidstv.player.data.db.ResumeItem
+import com.kidstv.player.databinding.ItemHomeAllFilmsBinding
 import com.kidstv.player.databinding.ItemHomeContinueBinding
 import com.kidstv.player.databinding.ItemHomePosterBinding
 import com.kidstv.player.util.Formats
@@ -40,6 +41,12 @@ sealed class HomeItem {
         val firstSeason: CollectionWithCount
             get() = seasons.minByOrNull { it.collection.season ?: Int.MAX_VALUE } ?: seasons.first()
     }
+
+    /**
+     * 收藏模式末尾的「全部影片」入口。
+     * 收藏存在时首页只摆收藏，这张卡是回到完整片库的唯一出口。
+     */
+    data class AllFilms(val count: Int) : HomeItem()
 }
 
 /**
@@ -124,8 +131,9 @@ class HomeContinueAdapter(
  */
 class HomePosterAdapter(
     private val onCollection: (CollectionWithCount) -> Unit,
-    private val onSeries: (HomeItem.Series) -> Unit
-) : ListAdapter<HomeItem, HomePosterAdapter.VH>(DIFF) {
+    private val onSeries: (HomeItem.Series) -> Unit,
+    private val onAllFilms: () -> Unit
+) : ListAdapter<HomeItem, RecyclerView.ViewHolder>(DIFF) {
 
     /**
      * 分类页的网格模式：卡片宽度交给 GridLayoutManager 按列宽分配，
@@ -140,22 +148,38 @@ class HomePosterAdapter(
         gridMode = enabled
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val binding = ItemHomePosterBinding.inflate(
-            LayoutInflater.from(parent.context), parent, false
-        )
-        if (gridMode) {
-            binding.root.layoutParams = RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                parent.context.resources.getDimensionPixelSize(R.dimen.home_grid_card_h)
-            )
+    override fun getItemViewType(position: Int): Int =
+        if (getItem(position) is HomeItem.AllFilms) TYPE_ALL_FILMS else TYPE_POSTER
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        if (viewType == TYPE_ALL_FILMS) {
+            val binding = ItemHomeAllFilmsBinding.inflate(inflater, parent, false)
+            applyCardSize(binding.root, parent)
+            return AllFilmsVH(binding, onAllFilms)
         }
-        return VH(binding, onCollection, onSeries)
+        val binding = ItemHomePosterBinding.inflate(inflater, parent, false)
+        applyCardSize(binding.root, parent)
+        return PosterVH(binding, onCollection, onSeries)
     }
 
-    override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
+    private fun applyCardSize(root: View, parent: ViewGroup) {
+        if (!gridMode) return
+        root.layoutParams = RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            parent.context.resources.getDimensionPixelSize(R.dimen.home_grid_card_h)
+        )
+    }
 
-    class VH(
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val item = getItem(position)
+        when (holder) {
+            is PosterVH -> holder.bind(item)
+            is AllFilmsVH -> holder.bind(item)
+        }
+    }
+
+    class PosterVH(
         private val binding: ItemHomePosterBinding,
         private val onCollection: (CollectionWithCount) -> Unit,
         private val onSeries: (HomeItem.Series) -> Unit
@@ -177,6 +201,8 @@ class HomePosterAdapter(
                     loadCover(binding.poster, item.poster, 560, 840)
                     binding.root.setOnClickListener { onSeries(item) }
                 }
+
+                is HomeItem.AllFilms -> Unit
             }
             // 合集名常显：以前是聚焦才淡入，一排卡光有图没有名字，家长认不出是哪部片。
             // 现在焦点只负责 1.04 放大 + 金色描边，文字一直在。
@@ -184,7 +210,24 @@ class HomePosterAdapter(
         }
     }
 
+    class AllFilmsVH(
+        private val binding: ItemHomeAllFilmsBinding,
+        private val onAllFilms: () -> Unit
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(item: HomeItem) {
+            val count = (item as? HomeItem.AllFilms)?.count ?: 0
+            binding.count.text =
+                binding.root.context.getString(R.string.home_all_films_count, count)
+            binding.root.setOnClickListener { onAllFilms() }
+            FocusFx.attach(binding.root)
+        }
+    }
+
     companion object {
+        private const val TYPE_POSTER = 0
+        private const val TYPE_ALL_FILMS = 1
+
         private val DIFF = object : DiffUtil.ItemCallback<HomeItem>() {
             override fun areItemsTheSame(oldItem: HomeItem, newItem: HomeItem): Boolean = when {
                 oldItem is HomeItem.Collection && newItem is HomeItem.Collection ->
@@ -193,8 +236,9 @@ class HomePosterAdapter(
                 oldItem is HomeItem.Series && newItem is HomeItem.Series ->
                     oldItem.title == newItem.title
 
-                else -> false
+                oldItem is HomeItem.AllFilms && newItem is HomeItem.AllFilms -> true
 
+                else -> false
             }
 
             override fun areContentsTheSame(oldItem: HomeItem, newItem: HomeItem) =

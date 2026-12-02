@@ -62,7 +62,7 @@ class ParentSettingsActivity : BaseActivity() {
 
     private val fieldOrder: List<View>
         get() = listOf(
-            binding.rowSession, binding.rowExtra,
+            binding.rowSession, binding.rowDaily,
             binding.rowCooldown, binding.rowDifficulty,
             binding.fnRescan.btnRescan, binding.fnReset.btnReset,
             binding.fnSync.btnSyncAlist, binding.fnCloud.btnCloud, binding.fnLive.btnLive
@@ -93,9 +93,9 @@ class ParentSettingsActivity : BaseActivity() {
             ) { "$it 分钟" }
 
             bindNumberRow(
-                binding.rowExtra, getString(R.string.parent_row_extra),
-                EXTRA_OPTIONS, config.extraMinutes
-            ) { if (it == 0) "同本轮" else "+$it 分钟" }
+                binding.rowDaily, getString(R.string.parent_row_daily),
+                DAILY_OPTIONS, config.dailyMinutes
+            ) { if (it == 0) "不限" else "$it 分钟" }
 
             bindNumberRow(
                 binding.rowCooldown, getString(R.string.parent_row_cooldown),
@@ -108,7 +108,7 @@ class ParentSettingsActivity : BaseActivity() {
             ) { difficultyLabel(it) }
 
             binding.rowSession.onValueChanged = { persistRows() }
-            binding.rowExtra.onValueChanged = { persistRows() }
+            binding.rowDaily.onValueChanged = { persistRows() }
             binding.rowCooldown.onValueChanged = { persistRows() }
             binding.rowDifficulty.onValueChanged = { persistRows() }
 
@@ -160,7 +160,7 @@ class ParentSettingsActivity : BaseActivity() {
                 sessionMinutes = rowValue(binding.rowSession).coerceIn(1, 240),
                 cooldownSec = rowValue(binding.rowCooldown).coerceIn(0, 600),
                 difficulty = rowValue(binding.rowDifficulty).coerceIn(1, 3),
-                extraMinutes = rowValue(binding.rowExtra).coerceIn(0, 120)
+                dailyMinutes = rowValue(binding.rowDaily).coerceIn(0, 720)
             )
             settings.saveConfig(updated)
             WatchController.applyConfig(settings.config(), settings.counters())
@@ -175,18 +175,29 @@ class ParentSettingsActivity : BaseActivity() {
         else -> "中等"
     }
 
-    /** 今日已看只做统计（不再有每日上限），本轮已看决定下一次熄屏 */
+    /**
+     * 统计卡优先显示「今日已看 / 每日上限」；没设每日上限时退回「本轮 / 单轮时长」。
+     * 家长最关心的是今天还剩多少，而不是本轮。
+     */
     private fun refreshUsage() {
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
             val counters = ServiceLocator.settings.counters()
-            val usedMin = (counters.accumulatedSec / 60).toInt()
+            val dailyLimit = config.dailyMinutes
+            val usedMin = if (dailyLimit > 0) {
+                (counters.dailyTotalSec / 60).toInt()
+            } else {
+                (counters.accumulatedSec / 60).toInt()
+            }
+            val limit = if (dailyLimit > 0) dailyLimit else config.sessionMinutes
+            binding.statLabel.setText(
+                if (dailyLimit > 0) R.string.parent_stat_daily else R.string.parent_stat_k
+            )
             binding.statValue.text = usedMin.toString()
-            binding.statLimit.text =
-                getString(R.string.parent_stat_limit, config.sessionMinutes)
+            binding.statLimit.text = getString(R.string.parent_stat_limit, limit)
             binding.statBar.max = 1000
-            binding.statBar.progress = if (config.sessionMinutes > 0) {
-                (usedMin * 1000 / config.sessionMinutes).coerceIn(0, 1000)
+            binding.statBar.progress = if (limit > 0) {
+                (usedMin * 1000 / limit).coerceIn(0, 1000)
             } else {
                 0
             }
@@ -194,20 +205,27 @@ class ParentSettingsActivity : BaseActivity() {
     }
 
     private fun resetToday() {
-        lifecycleScope.launch {
-            val settings = ServiceLocator.settings
-            val counters = settings.counters()
-            settings.saveCounters(
-                counters.copy(
-                    accumulatedSec = 0L,
-                    dailyTotalSec = 0L,
-                    dayKey = settings.todayKey()
+        ConfirmDialog.show(
+            context = this,
+            title = getString(R.string.parent_reset_confirm_title),
+            message = getString(R.string.parent_reset_confirm_message),
+            confirmText = getString(R.string.parent_reset_today)
+        ) {
+            lifecycleScope.launch {
+                val settings = ServiceLocator.settings
+                val counters = settings.counters()
+                settings.saveCounters(
+                    counters.copy(
+                        accumulatedSec = 0L,
+                        dailyTotalSec = 0L,
+                        dayKey = settings.todayKey()
+                    )
                 )
-            )
-            WatchController.applyConfig(settings.config(), settings.counters())
-            WatchController.clearRest()
-            refreshUsage()
-            toast(getString(R.string.parent_reset_done))
+                WatchController.applyConfig(settings.config(), settings.counters())
+                WatchController.clearRest()
+                refreshUsage()
+                toast(getString(R.string.parent_reset_done))
+            }
         }
     }
 
@@ -302,10 +320,18 @@ class ParentSettingsActivity : BaseActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
+    override fun onStop() {
+        // 离开家长页就把「遮罩抑制」还回去：以前只有 set true，没有复位点，
+        // 从熄屏页进家长页再返回详情页，看门狗会一直被抑制，遮罩再也不回来。
+        WatchController.setOverlaySuppressed(false)
+        super.onStop()
+    }
+
     companion object {
         private val SESSION_OPTIONS = listOf(15, 20, 30, 45, 60, 90)
 
-        private val EXTRA_OPTIONS = listOf(0, 10, 15, 20, 30)
+        /** 每日上限：0 = 不限；档位覆盖「放学后到睡前」的常见时长 */
+        private val DAILY_OPTIONS = listOf(0, 60, 90, 120, 180, 240)
         private val COOLDOWN_OPTIONS = listOf(0, 10, 30, 60)
         private val DIFFICULTY_OPTIONS = listOf(1, 2, 3)
     }

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
@@ -26,9 +27,12 @@ import kotlinx.coroutines.launch
  *  · 熄屏 = 没人操作，任意键就回。
  *
  *  - SESSION：长按 OK 可验证解锁（冷却没走完时长按静默忽略）
- *  - 长按 MENU：先过 PIN 再进家长页
+ *  - DAILY：长按 OK 或按 MENU 先过 PIN 再进家长页（没有题可答，只能家长放行）
  *
- * 每日总限时已取消，遮罩只由「本轮时长用尽」触发，答对即再给一轮。
+ * 家长入口只认「短按 MENU」：小米电视固件（com.xiaomi.mitv.smartpanel）把长按 MENU
+ * 抢成了系统快捷面板，长按事件到不了应用层，长按分支只是给别的固件留的后路。
+ *
+ * 观看时长是双闸门：本轮时长用尽出题（答对再给一轮），每日累计上限只能等跨天或家长改配置。
  */
 class RestOverlayActivity : BaseActivity() {
 
@@ -47,6 +51,12 @@ class RestOverlayActivity : BaseActivity() {
 
     /** 验证面板开着时不要重复弹 */
     private var challengeShowing = false
+
+    /** 本次是孩子答对解锁的：只有这种情况才回播放页续播 */
+    private var solvedByUser = false
+
+    /** 每日上限跨天后已归零：等用户按 OK 再退场，避免零点自动续播 */
+    private var dailyReset = false
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -106,8 +116,9 @@ class RestOverlayActivity : BaseActivity() {
             ?: WatchController.state.value.restReason
             ?: RestReason.SESSION
 
-        // 熄屏语音：让小孩不用盯着屏幕就知道该歇了
-        com.kidstv.player.util.TtsController.play(R.raw.tts_session)
+        // 到点语音：本轮用「该休息了」，每日上限用「今天看够了」
+        val tts = if (reason == RestReason.DAILY) R.raw.tts_daily else R.raw.tts_session
+        com.kidstv.player.util.TtsController.play(tts)
 
         // 背景插画：从 12 张图池里抽一张，18% 透出，只要"电视还活着"的暗示。
         // 不再轮播——稿面是一张安静的画面，来回换图反而更吸引注意力。
@@ -121,8 +132,27 @@ class RestOverlayActivity : BaseActivity() {
 
         lifecycleScope.launch {
             val config = ServiceLocator.settings.config()
+            val counters = ServiceLocator.settings.rolloverIfNeeded()
             difficulty = config.difficulty
-            cooldownTicker.start(config.cooldownSec)
+            // 昨天的每日上限已经归零：不自动解锁，先让用户按 OK
+            dailyReset = reason == RestReason.DAILY &&
+                config.dailyLimitSec > 0L &&
+                counters.dailyTotalSec < config.dailyLimitSec
+            // 每日上限不需要冷却：本来就不能靠答题解锁
+            cooldownTicker.start(if (reason == RestReason.DAILY) 0 else config.cooldownSec)
+            renderHint()
+        }
+
+        // 家长调高/关闭每日上限后遮罩要能自己退场；但只有前台才主动跳转，
+        // 后台被清锁时不能把应用拉起来（更不能让播放页自动续播）。
+        lifecycleScope.launch {
+            WatchController.state.collect { state ->
+                if (state.restReason == null && !challengeShowing && !solvedByUser &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    returnHome()
+                }
+            }
         }
 
         handler.postDelayed(dayWatcher, 30_000L)
@@ -130,6 +160,11 @@ class RestOverlayActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 后台被清锁（家长网页重置等）：回到前台时直接退场，别让用户停在黑屏上
+        if (!solvedByUser && WatchController.state.value.restReason == null) {
+            returnHome()
+            return
+        }
         WatchController.markOverlayVisible(true)
         window.attributes = window.attributes.apply { screenBrightness = REST_BRIGHTNESS }
         // 休眠唤醒后 Handler 的 tick 可能还没跑，先把冷却提示按真实时间刷一次
@@ -148,8 +183,14 @@ class RestOverlayActivity : BaseActivity() {
         super.onDestroy()
     }
 
-    /** 底部那行小字：冷却中报剩余时间，冷却结束改回「怎么解锁」 */
+    /** 底部那行小字：每日上限只说明天再来；跨天后提示按 OK；本轮冷却中报剩余时间 */
     private fun renderHint() {
+        if (reason == RestReason.DAILY) {
+            binding.restHint.setText(
+                if (dailyReset) R.string.rest_daily_reset_hint else R.string.rest_daily_hint
+            )
+            return
+        }
         val left = remainingCooldownSec()
         binding.restHint.text = when {
             left >= 60 -> getString(R.string.rest_countdown_min, left / 60)
@@ -158,9 +199,9 @@ class RestOverlayActivity : BaseActivity() {
         }
     }
 
-    /** 长按 OK：冷却好了才出题；冷却中静默忽略，不打扰画面 */
+    /** 长按 OK：每日上限不可答题；本轮冷却好了才出题 */
     private fun requestVerify() {
-        if (challengeShowing) return
+        if (challengeShowing || reason == RestReason.DAILY) return
         // 睡了几个小时后 Handler 的 tick 可能还没跑，这里按真实时间补判一次
         if (remainingCooldownSec() > 0) return
         showChallenge()
@@ -184,11 +225,23 @@ class RestOverlayActivity : BaseActivity() {
     }
 
     private fun onCorrect() {
+        // 先标记「用户解锁」，再清状态：collect 看到 rest=null 时才不会把页面送回首页
+        solvedByUser = true
         WatchController.unlockSession()
         lifecycleScope.launch {
             WatchController.persist(ServiceLocator.settings)
             finish()
         }
+    }
+
+    /** 非用户解锁（跨天 / 家长改配置）退场：回首页，不回到还在播放栈里的播放页 */
+    private fun returnHome() {
+        if (isFinishing) return
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
     }
 
     /**
@@ -211,11 +264,22 @@ class RestOverlayActivity : BaseActivity() {
         // 验证面板开着时，按键交给弹层自己处理
         if (challengeShowing) return super.dispatchKeyEvent(event)
 
+        // 每日上限跨天已归零：按 OK 继续（回到播放页会自动续播；在首页则回首页）
+        if (reason == RestReason.DAILY && dailyReset &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            solvedByUser = true
+            WatchController.clearRest()
+            finish()
+            return true
+        }
+
         if (event.action == KeyEvent.ACTION_DOWN && event.isLongPress) {
             when (event.keyCode) {
-                // 长按 OK = 家长验证
+                // 长按 OK：本轮休息出题；每日上限没有题可答，长按直接进家长验证
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    requestVerify()
+                    if (reason == RestReason.DAILY) openParentSettings() else requestVerify()
                     return true
                 }
 
@@ -224,6 +288,13 @@ class RestOverlayActivity : BaseActivity() {
                     return true
                 }
             }
+        }
+
+        // 短按 MENU 也进家长验证：小米电视固件把「长按 MENU」抢给了系统快捷面板
+        // （com.xiaomi.mitv.smartpanel），长按事件根本到不了应用层。
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            openParentSettings()
+            return true
         }
         // 屏上没有可点控件：短按什么都不做，避免小孩拿短按一路试过去。
         // 只放行长按（上面已处理），其余按键吞掉，防止系统焦点搜索出杂音。
@@ -240,6 +311,11 @@ class RestOverlayActivity : BaseActivity() {
                 settings.rolloverIfNeeded()
                 WatchController.onNewDay()
                 WatchController.persist(settings)
+                if (reason == RestReason.DAILY) {
+                    // 不自动退场：先改提示，等用户按 OK，避免零点自动续播
+                    dailyReset = true
+                    renderHint()
+                }
             }
         }
     }
@@ -276,7 +352,11 @@ class RestOverlayActivity : BaseActivity() {
     companion object {
         const val EXTRA_REASON = "extra_reason"
 
-        /** 纯熄屏：只留一层轮廓，能看出电视没死机又不刺眼 */
-        private const val REST_BRIGHTNESS = 0.18f
+        /**
+         * 遮罩页窗口亮度。以前是 0.18，配上 94% 的压暗层，整块画面几乎全黑，
+         * 家长连「今天看够啦」这行字都得凑近看——护眼不是让人看不见。
+         * 0.48 是夜间能看清插画与提示、又不刺眼的档位。
+         */
+        private const val REST_BRIGHTNESS = 0.48f
     }
 }

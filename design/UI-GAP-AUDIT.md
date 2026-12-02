@@ -794,3 +794,85 @@ v1.20.8 补齐了先前掉线没做的那部分：
 
 `gradle assembleDebug --offline` 通过（versionCode 49 / 1.20.9）。本次未连电视，真机走查待补：
 列表上下键连续翻页、家长页不再被遮罩覆盖、休眠唤醒后长按 OK 可立即答题。
+
+---
+
+## 15. 产品体验走查后的第一批修复（2026-12-02）
+
+### 15.1 已按家长确认的规则落地
+
+| 项 | 结论 |
+|---|---|
+| 「额外时间 / 答对奖励」无效配置 | ✅ 两处 UI（电视家长页、网页端）删除；`WatchConfig.extraMinutes`、DataStore `extra_minutes`、LanServer 字段一并清掉 |
+| 收藏后首页「全部」只剩收藏 | ✅ 收藏列表末尾新增「全部影片」卡（280×420，显示总片数）；点进去临时取消收藏过滤，标题改为「全部影片」，返回键退回收藏 |
+| 重启电视重置计时 | ✅ 新增「每日累计上限」：默认 0=不限，可选 60/90/120/180/240；按自然日累计，跨冷启动保留；到量后答题不解锁，只能跨天或家长重置 |
+| 遮罩抑制不复位 | ✅ `ParentSettingsActivity.onStop` 调用 `setOverlaySuppressed(false)` |
+| 网页端说明与新入口冲突 | ✅ 网盘/直播两处说明改为「家长设置 → 网盘/直播」 |
+
+### 15.2 每日上限的实现边界
+
+- 判定在 `WatchController.tick()`：`dailyTotal >= dailyLimit` 优先于单轮时长，返回 `RestReason.DAILY`；
+- `resetSessionOnLaunch()` 只清单轮，不清 `dailyTotalSec` —— 这是「重启不能绕过」的关键；
+- `RestReason.DAILY` 的遮罩：不发冷却、长按 OK 不弹题，只提示「今天看够啦，明天再来」，长按 MENU 仍可进家长页；
+- 跨天由 `WatchTimerService.checkDayChange` / `RestOverlay.dayWatcher` 清 `DAILY` 锁；
+- 家长把上限调高或改成 0 时，`WatchController.applyConfig()` 会主动解除正在挂着的 `DAILY` 锁。
+
+### 15.3 P2 打磨
+
+- 首页底栏改为「方向键选择 · OK 打开 · 返回键退出」，与实际行为一致；
+- 空状态新增可聚焦的「进入家长设置」按钮（走家长 PIN），不再是按 OK 无反应的死焦点；
+- 家长页「重置计时」加二次确认（`ConfirmDialog`，默认焦点在取消）；
+- 待机屏叠加 35% 暗层，夜间不再整屏亮插画；家长设置页不再参与 5 分钟无操作熄屏；
+- 播放页首次起播给一次键位提示（左右快进、上下切集、MENU 倍速），每进程一次；
+- 历史页脚注说明「只保留最近 7 天」；
+- `tts_daily.mp3` 重新启用：每日上限遮罩用它播报，不再是死资源。
+
+### 15.4 未做 / 待确认
+
+- P0 的详情页竖版封面裁切（`EpisodesActivity.kt` 的 `override(416,234)`）与熄屏提示可读性本轮未动，等确认后再改；
+- 待机时长仍是固定 5 分钟，未做成家长可配（电视家长页左列只有 4 行位置，加第 5 行需要重排版）；
+- 直播入口深度按确认「无需修改」。
+
+### 15.5 验证
+
+`gradle assembleDebug --offline` 通过。本次未连电视，以下需真机走查：
+收藏页末尾「全部影片」卡可见性与返回落焦、每日上限到点后的遮罩文案与不可答题、家长页改上限后遮罩自动解除、空状态按钮的 PIN 流程。
+
+---
+
+## 16. 真机走查（2026-12-02，MiTV-ASTP0 / 192.168.5.74）
+
+在 `com.kidstv.player.debug` 上逐项过 §15 的改动，顺手抓出三个只有上机才会暴露的问题。
+
+### 16.1 「长按 MENU」在小米固件上根本到不了应用层
+
+- 现象：遮罩页长按 MENU，弹出的是 `com.xiaomi.mitv.smartpanel`（右侧系统快捷面板），PIN 弹层不出现。
+- 定位：小米固件在 `interceptKeyBeforeDispatching` 就把 MENU 长按抢成系统面板，`dispatchKeyEvent` 收不到带 `FLAG_LONG_PRESS` 的 MENU；短按 MENU 反而正常送达（实测 `mCurrentFocus` 仍停在 `RestOverlayActivity`）。
+- 影响：`RestOverlayActivity` 与 `MainActivity` 的「长按 MENU 进家长」双双失效；**DAILY 遮罩上家长入口当时完全不可达**（`requestVerify()` 对 DAILY 直接 return，长按 OK 也没路）。
+- 修复：
+  - 遮罩页认「短按 MENU」进 PIN（长按分支保留给不抢键的固件）；
+  - DAILY 模式下「长按 OK」也进 PIN —— 这个模态没有题可答，长按 OK 本来就空着；
+  - 首页同样改认短按；
+  - 文案全部由「长按 MENU」改为「按 MENU / 长按 OK」。
+
+### 16.2 遮罩暗到看不清
+
+- 现象：用户在群里贴图反馈"太暗"，插画只剩一圈轮廓，底部提示得凑近看。
+- 定位：三层叠压——窗口亮度 `0.18` + 全屏压暗层误用了顶栏的 `layer_overlay`（`#F2`，94% 不透明）+ 插画 `alpha 0.18`，乘下来近乎全黑。
+- 修复：亮度 `0.18 → 0.48`；压暗层换成新增的 `rest_scrim`（`#66`，40%）；插画 `0.18 → 0.9` 并挪到压暗层**下面**（先画图再统一压暗，层次比"半透明图叠黑底"自然）；提示文字 `18sp/text_3/alpha .55` 改为 `28sp/text_1/alpha .95` + 阴影，`marginBottom` 38 → 72。
+
+### 16.3 家长调高「本轮时长」后遮罩不解除
+
+- 现象：把本轮时长从 1 分钟改回 30 分钟，遮罩仍挂着，得等孩子答题或退应用。
+- 根因：`WatchController.applyConfig()` 的 `lifted` 只判 `restReason == DAILY`，SESSION 锁不会被配置变更解开。
+- 修复：`lifted` 改为 `when (restReason)` 两支判定——DAILY 看 `dailyTotalSec`，SESSION 看 `accumulatedSec < sessionSec`。
+
+### 16.4 已走查通过
+
+首页新底栏文案与分类（只剩本地分类）、家长页「每日上限」行与 1/1 统计、网页端新说明与 `dailyMinutes` 回写、收藏页「全部影片 / 16 部」入口卡、进入全部影片后标题切换、BACK 返回收藏并落焦入口卡、播放页首次键位提示、每日上限触发后的遮罩文案与「长按 OK 不出题」、重启电视后 DAILY 锁仍在、家长页停留 12 秒不被看门狗盖回、`重置计时` 二次确认与清零、WebDAV 源（`http://192.168.5.69:5244/dav`）连通与浏览。
+
+### 16.5 仍未处理
+
+- 详情页竖版封面被 `override(416,234)` 硬裁（P0，等裁定）；
+- 待机屏 `SCREEN_BRIGHTNESS = 0.30` 是否也偏暗，等这轮亮度观感反馈后一起定；
+- 网盘全量同步会把 3000 个非儿童视频写进 `collections`（325 个），首页暂无视觉污染（本地「全部影片」仍 16 部），但分类列表已被污染，后续需要"只同步指定目录"。

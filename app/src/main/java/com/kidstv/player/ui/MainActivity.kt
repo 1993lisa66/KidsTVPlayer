@@ -42,13 +42,17 @@ class MainActivity : BaseActivity() {
     /** 下排：为你推荐（2:3 海报） */
     private val posterAdapter = HomePosterAdapter(
         onCollection = { openCollection(it) },
-        onSeries = { openSeries(it) }
+        onSeries = { openSeries(it) },
+        onAllFilms = { openAllFilms() }
     )
 
     private var allCollections: List<CollectionWithCount> = emptyList()
 
     /** 已收藏的合集 id：首页「为你推荐」只摆这些（详情页右上角收藏即入列） */
     private var favoriteIds: Set<Long> = emptySet()
+
+    /** 收藏模式下点了「全部影片」：临时取消收藏过滤，返回键可退回收藏 */
+    private var showAllFilms = false
 
     private var collectionCount = 0
     private var scanState: ScanState = ScanState.Idle
@@ -135,6 +139,10 @@ class MainActivity : BaseActivity() {
             startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
         } }
         // 网盘 / 直播入口已收进家长设置页（家长页本身就在 PIN 门后，免二次验证）。
+        // 空状态里的按钮也走同一道 PIN，避免孩子直接进设置页。
+        binding.btnEmptyParent.setOnClickListener { openWithPin(R.string.parent_pin_title) {
+            startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
+        } }
         // 多视频播放历史：首页那张「继续观看」只记得最近一条，翻旧账得靠这一页
         binding.btnHistory.setOnClickListener {
             startActivity(Intent(this, HistoryActivity::class.java))
@@ -377,7 +385,17 @@ class MainActivity : BaseActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.isLongPress) {
+        // 「全部影片」是收藏页里的一层临时视图：返回键先退回收藏，而不是直接退出应用
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && showAllFilms &&
+            selectedCategory == null
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) closeAllFilms()
+            return true
+        }
+
+        // 短按 MENU 进家长设置：小米电视固件把「长按 MENU」抢给系统快捷面板，
+        // 长按事件到不了应用层，这里只能认短按。
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN) {
             openWithPin(R.string.parent_pin_title) {
                 startActivity(Intent(this@MainActivity, ParentSettingsActivity::class.java))
             }
@@ -416,7 +434,7 @@ class MainActivity : BaseActivity() {
                             return true
                         }
                         // 空状态按上：回到当前选中的分类
-                        binding.empty.hasFocus() -> {
+                        binding.empty.hasFocus() || binding.btnEmptyParent.hasFocus() -> {
                             val target = chips.firstOrNull { it.isSelected } ?: chips.lastOrNull()
                             target?.requestFocus()
                             return true
@@ -445,8 +463,8 @@ class MainActivity : BaseActivity() {
                         }
                         chips.any { it.hasFocus() } -> {
                             if (binding.empty.isVisible) {
-                                // 空库时没有卡片可去，焦点落到空状态本身，别让遥控器悬空
-                                binding.empty.requestFocus()
+                                // 空库时没有卡片可去，焦点落到空状态里的主按钮
+                                binding.btnEmptyParent.requestFocus()
                             } else {
                                 focusFirstCard()
                             }
@@ -753,11 +771,56 @@ class MainActivity : BaseActivity() {
 
     private fun selectCategory(category: String?) {
         selectedCategory = category
+        // 切分类总是回到正常列表；「全部」分类重新以收藏优先
+        showAllFilms = false
         chips.forEach {
             it.isSelected = it.text.toString() == (category ?: "全部")
             paintChip(it)
         }
         applyFilter()
+    }
+
+    /**
+     * 收藏模式末尾的「全部影片」：临时取消收藏过滤，把完整片库铺回推荐行。
+     * 返回键或再点一次「全部」分类可退回收藏视图。
+     */
+    private fun openAllFilms() {
+        if (showAllFilms) return
+        showAllFilms = true
+        applyFilter()
+        binding.railPosters.post {
+            binding.railPosters.scrollToPosition(0)
+            focusPosterAt(0)
+        }
+    }
+
+    private fun closeAllFilms() {
+        showAllFilms = false
+        applyFilter()
+        binding.railPosters.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            // 退回去时落在末尾的「全部影片」卡上，正好是刚才按进来的位置。
+            // 收藏可能在「全部影片」里被取消，所以按当前收藏重新算，别用旧 itemCount。
+            val entry = foldCollections(
+                allCollections.filter { it.collection.id in favoriteIds }
+            ).size
+            val last = if (entry < posterAdapter.itemCount) entry else 0
+            binding.railPosters.scrollToPosition(last)
+            focusPosterAt(last)
+        }, FOCUS_RETRY_MS * 2)
+    }
+
+    /** 等 diff 把卡片挂上来再落焦；拿不到就重试，避免切列表后焦点悬空 */
+    private fun focusPosterAt(position: Int, retries: Int = 0) {
+        binding.railPosters.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val view = binding.railPosters
+                .findViewHolderForAdapterPosition(position)?.itemView
+            when {
+                view != null -> view.requestFocus()
+                retries < FOCUS_RETRY_MAX -> focusPosterAt(position, retries + 1)
+            }
+        }, FOCUS_RETRY_MS)
     }
 
     private fun applyFilter() {
@@ -800,31 +863,65 @@ class MainActivity : BaseActivity() {
          *
          * 一部都没收藏时退回全部（而不是留一面空墙）：收藏是「挑过的书单」，
          * 还没挑的时候孩子仍需从整个库里选；一旦收了第一部，这一排就只留收藏，
-         * 再往下翻分类页仍是完整分类浏览（那一页的定位是「翻完这一类」）。
+         * 末尾再放一张「全部影片」，想看完整片库不用逐个分类找。
+         * 点了「全部影片」后 showAllFilms 为 true，临时取消过滤；返回键退回收藏。
          */
-        val favoritesOnly = selectedCategory == null && favoriteIds.isNotEmpty()
+        val favoritesOnly =
+            selectedCategory == null && favoriteIds.isNotEmpty() && !showAllFilms
         val recommendSource = if (favoritesOnly) {
             filtered.filter { it.collection.id in favoriteIds }
         } else {
             filtered
         }
 
+        val items = foldCollections(recommendSource)
+        if (favoritesOnly) {
+            // 末尾入口卡不计入「N 部」：它自己不是影片
+            items.add(HomeItem.AllFilms(foldCollections(filtered).size))
+        }
+        posterAdapter.submitList(items)
+
+        binding.secRecommendTitle.setText(
+            if (showAllFilms) R.string.home_section_all_films
+            else R.string.home_section_recommend
+        )
+
+        val filmCount = items.count { it !is HomeItem.AllFilms }
+        // 右侧小字只在全部页显示：分类页标题行已整行收起
+        binding.secRecommendMore.setTextOrGone(
+            when {
+                !showContinue -> null
+                favoritesOnly -> getString(R.string.home_section_favorite_more, filmCount)
+                showAllFilms -> getString(R.string.home_section_all_more, filmCount)
+                else -> getString(R.string.home_section_recommend_more)
+            }
+        )
+
+        visibleCount = continueList.size + items.size
+        // 统计口径数「推荐区有几部」：同一部剧的多季折成一张后，
+        // 再说「共 3 部」而墙上是 2 张，家长会以为丢了一部
+        cardCount = filmCount
+        updateEmpty()
+        refreshStatus()
+    }
+
+    /** 分季剧折叠成一张（首页与「全部影片」入口计数共用同一套口径） */
+    private fun foldCollections(source: List<CollectionWithCount>): MutableList<HomeItem> {
         /*
-         * 分季剧折叠成一张。
          * 汪汪队十季散在墙上就是十张几乎一样的卡，孩子要自己记住看到第几季。
          * 同系列的季合成一张，位置取该系列第一次出现的地方；只有一季的剧不折叠，
          * 免得「第1季」这个信息从卡名上消失。
          */
         val items = mutableListOf<HomeItem>()
         val emitted = HashSet<String>()
-        recommendSource.forEach { entry ->
+        source.forEach { entry ->
             val series = entry.collection.seriesTitle?.takeIf { it.isNotBlank() }
             if (series == null) {
                 items.add(HomeItem.Collection(entry))
                 return@forEach
             }
             if (!emitted.add(series)) return@forEach
-            val group = recommendSource
+            val group = source
                 .filter { it.collection.seriesTitle == series }
                 .sortedBy { it.collection.season ?: Int.MAX_VALUE }
             if (group.size >= 2) {
@@ -833,23 +930,7 @@ class MainActivity : BaseActivity() {
                 items.add(HomeItem.Collection(entry))
             }
         }
-        posterAdapter.submitList(items)
-
-        // 右侧小字只在全部页显示：分类页标题行已整行收起
-        binding.secRecommendMore.setTextOrGone(
-            when {
-                !showContinue -> null
-                favoritesOnly -> getString(R.string.home_section_favorite_more, items.size)
-                else -> getString(R.string.home_section_recommend_more)
-            }
-        )
-
-        visibleCount = continueList.size + items.size
-        // 统计口径数「推荐区有几部」：同一部剧的多季折成一张后，
-        // 再说「共 3 部」而墙上是 2 张，家长会以为丢了一部
-        cardCount = items.size
-        updateEmpty()
-        refreshStatus()
+        return items
     }
 
     private fun observeScanState() {
@@ -882,7 +963,10 @@ class MainActivity : BaseActivity() {
     private fun updateEmpty() {
         val state = scanState
         val show = visibleCount == 0 && state !is ScanState.Scanning
+        val hadEmptyFocus = binding.btnEmptyParent.hasFocus()
         binding.empty.isVisible = show
+        // 空状态消失时，焦点别留在已经 GONE 的按钮上
+        if (!show && hadEmptyFocus) binding.railPosters.post { focusFirstCard() }
         // 列表里没有可选的卡片时，"方向键选择 · OK 进入合集"这句提示反而误导，先藏起来。
         // 分类页也藏：网格已经铺到底，底部再压一行字会盖住最后一排卡，
         // 操作提示改由推荐标题右侧的「N 部 · 上下键翻页」承担。

@@ -77,7 +77,9 @@ object IdleScreensaver : Application.ActivityLifecycleCallbacks {
     private fun watched(activity: Activity): Boolean =
         activity !is ScreensaverActivity &&
             activity !is RestOverlayActivity &&
-            activity !is PlayerActivity
+            activity !is PlayerActivity &&
+            // 家长页不熄屏：家长在改配置时思考超过 5 分钟，不该被待机屏打断
+            activity !is ParentSettingsActivity
 
     /**
      * 把窗口回调包一层。AppCompat 自己的回调只会被 [IdleCallback] 转发，

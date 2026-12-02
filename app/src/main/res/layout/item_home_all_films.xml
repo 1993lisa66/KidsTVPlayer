@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    首页「全部影片」入口卡：与海报卡同尺寸（280×420），放在收藏列表末尾。
+    收藏存在时首页默认只摆收藏，这张卡是回到完整片库的唯一出口。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/home_poster_w"
+    android:layout_height="@dimen/home_poster_h"
+    android:background="@drawable/bg_card"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:foreground="@drawable/bg_card_frame">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/space_6"
+        android:paddingEnd="@dimen/space_6">
+
+        <FrameLayout
+            android:layout_width="@dimen/icon_xl"
+            android:layout_height="@dimen/icon_xl"
+            android:background="@drawable/bg_icon_tile">
+
+            <ImageView
+                android:layout_width="@dimen/icon_l"
+                android:layout_height="@dimen/icon_l"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_grid"
+                android:tint="@color/brand" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_5"
+            android:includeFontPadding="false"
+            android:text="@string/home_all_films_card"
+            android:textColor="@color/text_1"
+            android:textSize="@dimen/text_body_l"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_2"
+            android:includeFontPadding="false"
+            android:textColor="@color/text_3"
+            android:textSize="@dimen/text_caption" />
+    </LinearLayout>
+</FrameLayout>

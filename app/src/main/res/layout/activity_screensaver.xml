@@ -21,6 +21,12 @@
         android:contentDescription="@null"
         android:scaleType="centerCrop" />
 
+    <!-- 待机也要护眼：整屏压暗一层，插画只留轮廓，不刺眼 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/saver_dim" />
+
     <!-- 左重右轻：左边压暗给文字让位，右边保留画面 -->
     <View
         android:layout_width="match_parent"

@@ -4,13 +4,15 @@
 
     到点直接进这块画面，不再弹中央提示卡：
       1. layer_base 全屏底
-      2. layer_overlay 压暗，保留一点画面层次
-      3. 随机插画更低透出，让人看得出"电视还活着"而不是死机
-      4. 底部一行极淡的操作提示（不是弹窗，不遮挡任何内容）
+      2. 随机插画铺满（alpha 0.9，看得清是夜里还是海边）
+      3. rest_scrim 统一压暗 40%，把亮部收下来，护眼又不至于全黑
+         —— 早先这层误用了顶栏的 layer_overlay（94% 不透明），
+            叠加 0.18 的插画和 0.18 的窗口亮度，整块画面几乎不可读
+      4. 底部一行操作提示，字号够大、颜色够亮，隔着两米也能读
 
     解锁方式藏在按键里，屏上不做入口：
       · 长按 OK  → 一道算术题，答对回到播放
-      · 长按 MENU → 家长设置（先过 PIN）
+      · 按 MENU   → 家长设置（先过 PIN；长按 MENU 会被小米固件抢走）
 
     根容器自己持有焦点：没有可点控件时，遥控器按键才不会空转。
 -->
@@ -22,18 +24,18 @@
     android:focusableInTouchMode="true"
     android:keepScreenOn="true">
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/layer_overlay" />
-
     <ImageView
         android:id="@+id/rest_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.18"
+        android:alpha="0.9"
         android:contentDescription="@null"
         android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/rest_scrim" />
 
     <!-- 唯一一行文字：冷却中报剩余时间，冷却结束提示怎么解锁 -->
     <TextView
@@ -41,9 +43,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="@dimen/home_footer_bottom"
-        android:alpha="0.55"
+        android:layout_marginBottom="72dp"
+        android:alpha="0.95"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="8"
         android:text="@string/rest_hint"
-        android:textColor="@color/text_3"
-        android:textSize="@dimen/text_caption" />
+        android:textColor="@color/text_1"
+        android:textSize="28sp" />
 </FrameLayout>

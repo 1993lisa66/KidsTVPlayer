@@ -5,7 +5,7 @@
     <string name="status_scanning">正在扫描 U 盘…</string>
     <string name="status_no_usb">未检测到 U 盘，请插入 U 盘后返回</string>
 
-    <string name="hint_main">方向键选择 · OK 播放 · 返回键退出提示</string>
+    <string name="hint_main">方向键选择 · OK 打开 · 返回键退出</string>
 
     <!-- 首页两个分区（PS-01）。右侧说明是稿面原文，数字部分由代码填 -->
     <string name="home_section_continue">继续观看</string>
@@ -13,7 +13,11 @@
     <string name="home_section_continue_empty">还没看过什么，先从下面挑一部</string>
     <string name="home_section_recommend">为你推荐</string>
     <string name="home_section_recommend_more">按分类更新 · 左右键浏览</string>
-    <string name="home_section_favorite_more">%1$d 部收藏 · 左右键浏览</string>
+    <string name="home_section_favorite_more">%1$d 部收藏 · 末尾可看全部</string>
+    <string name="home_section_all_films">全部影片</string>
+    <string name="home_section_all_more">共 %1$d 部 · 左右键浏览</string>
+    <string name="home_all_films_card">全部影片</string>
+    <string name="home_all_films_count">%1$d 部</string>
 
     <!-- 续播卡角标：「第 3 集」，集号缺失时退化成「继续观看」 -->
     <string name="home_episode_badge">第 %1$d 集</string>
@@ -59,6 +63,7 @@
     <string name="empty_note">把 U 盘插到电视上会自动扫描；网盘内容请从「家长 → 网盘」进入。</string>
     <string name="empty_title_no_usb">没有检测到 U 盘</string>
     <string name="empty_note_no_usb">把存了影片的 U 盘插到电视 USB 口，插上后会自动扫描。</string>
+    <string name="empty_action_parent">进入家长设置</string>
 
     <string name="history_title">观看历史</string>
     <!-- 时间分组（稿面 .hi-gt）：今天 / 昨天 / 更早 -->
@@ -66,7 +71,7 @@
     <string name="history_group_yesterday">昨天</string>
     <string name="history_group_earlier">更早</string>
     <!-- 页脚（稿面 .footer-hint） -->
-    <string name="history_footer">方向键选记录 · OK 继续播放 · 返回键回首页</string>
+    <string name="history_footer">方向键选记录 · OK 继续播放 · 只保留最近 7 天</string>
     <string name="history_finished">已看完</string>
     <!-- 行内进度文案（稿面「看到 12:34 / 24:00」） -->
     <string name="history_seen">看到 %1$s / %2$s</string>
@@ -149,6 +154,7 @@
     <!-- 家长设置页（PS-02）分组与统计 -->
     <string name="parent_verified">家长已验证</string>
     <string name="parent_stat_k">本轮已看时长</string>
+    <string name="parent_stat_daily">今日已看时长</string>
     <string name="parent_stat_limit">/ %1$d 分钟</string>
     <string name="parent_group_rules">观看规则</string>
     <string name="parent_group_more">更多设置</string>
@@ -159,13 +165,15 @@
     <string name="parent_label_cloud">浏览网盘上的全部视频</string>
     <string name="parent_label_live">播放 M3U 订阅频道</string>
     <string name="parent_row_session">观看时长</string>
-    <string name="parent_row_extra">额外时间</string>
+    <string name="parent_row_daily">每日上限</string>
     <string name="parent_row_cooldown">冷却间隔</string>
     <string name="parent_row_difficulty">算术难度</string>
     <string name="parent_footer_hint">左右键直接调档 · OK 执行 · 返回键回首页</string>
     <string name="parent_title">家长设置</string>
     <string name="parent_rescan">重新扫描</string>
     <string name="parent_reset_today">重置计时</string>
+    <string name="parent_reset_confirm_title">重置计时？</string>
+    <string name="parent_reset_confirm_message">会把「今日已看」和「本轮已看」都清零，并解除当前熄屏。之后孩子可以重新开始计时。</string>
     <string name="parent_reset_done">已重置今日计时与本轮计时</string>
     <string name="parent_saved">已保存</string>
 
@@ -180,6 +188,7 @@
     <string name="notif_title">儿童影院正在计时</string>
     <string name="notif_text">今日已看 %1$s</string>
     <string name="notif_rest">已到休息时间</string>
+    <string name="notif_daily">今天看够了，明天再来</string>
 
     <string name="player_error">无法播放该视频：%1$s</string>
     <string name="player_connecting">正在连接网盘…</string>
@@ -213,6 +222,8 @@
     <!-- 播放器 OSD 控制条（PS-04） -->
     <string name="player_paused">已暂停</string>
     <string name="player_resumed">播放中</string>
+    <string name="player_keys_hint">左右快进快退 · 上下切集 · MENU 倍速</string>
+    <string name="player_keys_hint_sub">OK 暂停 / 继续</string>
     <string name="player_back">返回</string>
     <!-- 顶栏副标题：集号 + 单集名，如「第 3 集 · 出发吧」 -->
     <string name="player_sub_join">%1$s · %2$s</string>
@@ -224,7 +235,9 @@
     <!-- 休息遮罩（PS-08）：v1.20.x 起不再有中央面板，只留底部一行提示 + 倒计时 -->
     <string name="rest_countdown_min">还有 %1$d 分钟</string>
     <string name="rest_countdown_sec">还有 %1$d 秒</string>
-    <string name="rest_hint">长按 OK 答题继续 · 长按 MENU 家长设置</string>
+    <string name="rest_hint">长按 OK 答题继续 · 按 MENU 家长设置</string>
+    <string name="rest_daily_hint">今天看够啦，明天再来 · 长按 OK 家长设置</string>
+    <string name="rest_daily_reset_hint">新的一天，按 OK 继续 · 按 MENU 家长设置</string>
 
     <!-- 熄屏等待屏（PS-10）：待机画面 + 时间日期 -->
     <string name="saver_hint">按遥控器任意键继续观看</string>

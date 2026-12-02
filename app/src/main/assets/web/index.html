@@ -127,8 +127,8 @@
         <input type="number" id="sessionMinutes" min="1" max="240" inputmode="numeric">
       </div>
       <div>
-        <label>答对奖励（分钟，0=同单轮）</label>
-        <input type="number" id="extraMinutes" min="0" max="120" inputmode="numeric">
+        <label>每日累计上限（分钟，0=不限）</label>
+        <input type="number" id="dailyMinutes" min="0" max="720" inputmode="numeric">
       </div>
     </div>
     <div class="row">
@@ -145,7 +145,7 @@
         </select>
       </div>
     </div>
-    <p class="hint">已取消每日总时长限制：每次打开 App 重新计时，看满一轮出题，答对再给一轮。「今日已看」只做统计。</p>
+    <p class="hint">两道闸门：看满「单轮时长」出题，答对再给一轮；今日累计到「每日上限」后答题也解不开，只能等明天或家长在这里重置。每日上限填 0 表示不限；每次打开 App 会重新计算单轮，但今日累计跨重启保留。</p>
     <div class="actions"><button class="primary" onclick="saveConfig()">保存观看时间</button></div>
   </div>
 
@@ -181,7 +181,7 @@
 
   <div class="card">
     <h2>网盘 <span class="tag" id="alistTag">未配置</span></h2>
-    <div class="muted">支持 Alist / OpenList 和标准 WebDAV。填好连接信息后，电视首页「网盘」可直接浏览播放，也可以在家长设置里「同步网盘」把整目录并入媒体库。</div>
+    <div class="muted">支持 Alist / OpenList 和标准 WebDAV。填好连接信息后，在电视「家长设置 → 网盘」里浏览播放；也可以在家长设置里「同步网盘」把整目录并入媒体库。</div>
     <label>协议类型</label>
     <select id="alistKind">
       <option value="alist">Alist / OpenList（推荐，带宽更好）</option>
@@ -217,7 +217,7 @@
 
   <div class="card">
     <h2>直播 <span class="tag" id="liveTag">未配置</span></h2>
-    <div class="muted">电视首页点「直播」进频道墙，进去要先输家长 PIN。源里的频道全部展示；同一个台的多个地址会自动合并成一张卡，播放时逐个试。</div>
+    <div class="muted">在电视「家长设置 → 直播」进频道墙（入口本身已在家长 PIN 门后）。源里的频道全部展示；同一个台的多个地址会自动合并成一张卡，播放时逐个试。</div>
     <label>源类型</label>
     <select id="liveMode" onchange="syncLiveMode()">
       <option value="url">M3U 订阅地址（电视端自己去拉）</option>
@@ -398,13 +398,15 @@ function render(d) {
   const c = d.config;
   const ctr = d.counters;
   // 每日上限已取消，今日只报统计量
-  $('stDaily').textContent = `${ctr.dailyMin} 分钟（今日累计）`;
+  $('stDaily').textContent = c.dailyMinutes > 0
+    ? `${ctr.dailyMin} / ${c.dailyMinutes} 分钟（今日）`
+    : `${ctr.dailyMin} 分钟（今日累计）`;
   $('stSession').textContent = `${ctr.sessionMin} / ${c.sessionMinutes} 分钟`;
 
   // 表单只在没有聚焦时回填，避免打字被覆盖
   if (!isEditing()) {
     $('sessionMinutes').value = c.sessionMinutes;
-    $('extraMinutes').value = c.extraMinutes;
+    $('dailyMinutes').value = c.dailyMinutes;
     $('cooldownSec').value = c.cooldownSec;
     $('difficulty').value = String(c.difficulty);
     $('roots').value = (d.roots || []).join('\n');
@@ -732,7 +734,7 @@ function isEditing() {
 async function saveConfig() {
   const form = {
     sessionMinutes: $('sessionMinutes').value || 30,
-    extraMinutes: $('extraMinutes').value || 0,
+    dailyMinutes: $('dailyMinutes').value || 0,
     cooldownSec: $('cooldownSec').value || 0,
     difficulty: $('difficulty').value
   };

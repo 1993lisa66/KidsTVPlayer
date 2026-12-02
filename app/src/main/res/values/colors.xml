@@ -43,6 +43,10 @@
     <color name="veil_start">#C70A0E1A</color>
     <color name="veil_center">#420A0E1A</color>
     <color name="veil_end">#0F0A0E1A</color>
+    <!-- 全局再压一层：待机屏是「熄屏」，不该整屏亮着插画 -->
+    <color name="saver_dim">#590A0E1A</color>
+    <!-- 休息遮罩的全屏压暗层：只压到 40%，插画和提示还看得清 -->
+    <color name="rest_scrim">#660A0E1A</color>
 
     <!-- ============ 兼容别名（旧色名 → Token，勿在新代码使用） ============ -->
 
