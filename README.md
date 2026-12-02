@@ -175,7 +175,7 @@ targetSdk 锁 28 是刻意选择：目标机是 Android 9，这样能直接用 `
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 从 1.0 到 1.12.3 每轮改了什么、真机上踩到的坑 |
 | [design/UI-GAP-AUDIT.md](design/UI-GAP-AUDIT.md) | 界面逐屏审计与调整记录 |
 
-方案与计划文档在仓库外的 `../docs/`：`小米电视儿童媒体应用_技术方案文档.md`、`开发计划.md`。
+初版技术方案（v1.0，2026-11-03）与开发计划已按实现现状并入本 README、[ARCHITECTURE](docs/ARCHITECTURE.md) 与 [CHANGELOG](docs/CHANGELOG.md)，不再单独维护。
 
 ## 许可
 

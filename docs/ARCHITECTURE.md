@@ -1,6 +1,6 @@
 # 架构与实现说明
 
-> README 只保留「怎么用」，这里放实现细节与取舍。方案文档见 `../docs/小米电视儿童媒体应用_技术方案文档.md`，开发计划见 `../docs/开发计划.md`，历史改动见 [CHANGELOG](CHANGELOG.md)。
+> README 只保留「怎么用」，这里放实现细节与取舍。历史改动见 [CHANGELOG](CHANGELOG.md)，界面逐屏审计见 [../design/UI-GAP-AUDIT.md](../design/UI-GAP-AUDIT.md)。
 
 
 ## 1. 代码结构
