@@ -320,6 +320,10 @@ class LanServer(
             .put("size", store.size())
             .put("savedAt", store.savedAt())
             .put("name", store.origin())
+            // 内置默认源：没导入文件时电视端直接读 assets 里那份 live_lite.m3u
+            .put("builtin", store.hasBuiltin())
+            .put("builtinName", store.builtinName())
+            .put("usingBuiltin", store.usingBuiltin())
         return JSONObject()
             .put("url", live.url)
             .put("mode", live.mode.key)
@@ -374,7 +378,9 @@ class LanServer(
         if (mode == LiveMode.URL && url.isBlank()) {
             return@runBlocking JSONObject().put("ok", false).put("error", "还没填 M3U 订阅地址")
         }
-        if (mode == LiveMode.FILE && !ServiceLocator.liveStore.exists()) {
+        if (mode == LiveMode.FILE &&
+            !ServiceLocator.liveStore.exists() && !ServiceLocator.liveStore.hasBuiltin()
+        ) {
             return@runBlocking JSONObject().put("ok", false).put("error", "还没导入 m3u 文件")
         }
         runCatching { ServiceLocator.live.probe(mode, url) }.fold(
@@ -626,10 +632,11 @@ class LanServer(
                 JSONObject().put("ok", true).put("message", "已开始扫描")
             }
 
-            // alistSync 是老名字，网页端和可能存在的脚本都还在用，保留
+            // 网盘同步已下线（只保留电视端「浏览网盘」）。老脚本可能还在调这两个名字，
+            // 这里留一个明确回执，别让调用方以为成功了。
             "alistSync", "sourceSync" -> {
-                ServiceLocator.remoteScanner.scanAsync()
-                JSONObject().put("ok", true).put("message", "已开始同步网盘")
+                JSONObject().put("ok", false)
+                    .put("message", "网盘同步已停用，请在电视「家长设置 → 浏览网盘」里按需打开")
             }
 
             // 生成封面：目录里的 poster/-thumb 优先，没有的截帧兜底并回写文件夹

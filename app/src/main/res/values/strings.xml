@@ -13,7 +13,7 @@
     <string name="home_section_continue_empty">还没看过什么，先从下面挑一部</string>
     <string name="home_section_recommend">为你推荐</string>
     <string name="home_section_recommend_more">按分类更新 · 左右键浏览</string>
-    <string name="home_section_favorite_more">%1$d 部收藏 · 末尾可看全部</string>
+    <string name="home_section_favorite_more">%1$d 部收藏 · 开头可看全部</string>
     <string name="home_section_all_films">全部影片</string>
     <string name="home_section_all_more">共 %1$d 部 · 左右键浏览</string>
     <string name="home_all_films_card">全部影片</string>
@@ -46,7 +46,7 @@
     <string name="live_preview_failed">这个台暂时放不出来</string>
     <string name="live_preview_empty">这个分组还没有频道</string>
     <string name="live_favorite_empty">还没有收藏的频道。\n\n在任意频道上长按 OK 就能加进来。</string>
-    <string name="live_not_configured">还没有配置直播源。\n\n请用手机或电脑浏览器打开家长网页：\n%1$s\n在「直播」卡片填 M3U 订阅地址，或把 m3u 文件导入进来，然后勾选启用。</string>
+    <string name="live_not_configured">直播源还没启用。\n\n请用手机或电脑浏览器打开家长网页：\n%1$s\n在「直播」卡片里勾选启用（电视自带一份内置源，也可以换成自己的 m3u）。</string>
     <string name="live_failed">读取直播源失败：%1$s\n\n按 MENU 重试</string>
     <string name="live_empty">直播源里没有可用的频道。\n\n按 MENU 重新读取。</string>
     <string name="parent_pin_title">家长设置 · 家长 PIN</string>
@@ -161,7 +161,6 @@
     <string name="parent_group_content">内容维护</string>
     <string name="parent_group_guard">家长管控</string>
     <string name="parent_group_external">外部内容</string>
-    <string name="parent_label_sync">同步 Alist / WebDAV 目录</string>
     <string name="parent_label_cloud">浏览网盘上的全部视频</string>
     <string name="parent_label_live">播放 M3U 订阅频道</string>
     <string name="parent_row_session">观看时长</string>
@@ -194,18 +193,11 @@
     <string name="player_connecting">正在连接网盘…</string>
     <string name="parent_remote_idle">网盘：未配置（在网页端选协议、填地址和账号）</string>
     <string name="parent_remote_off">网盘：已配置但未启用</string>
-    <string name="parent_remote_synced">%1$s：%2$s · 媒体库里有 %3$d 个网盘视频</string>
-    <string name="parent_remote_not_synced">%1$s：%2$s · 还没同步过，点右边开始</string>
-    <string name="parent_remote_sync">同步网盘</string>
+    <string name="parent_remote_browse_ready">%1$s：%2$s · 点右边进网盘按需播放</string>
     <string name="parent_open_cloud">打开网盘</string>
     <string name="parent_desc_rescan">重新扫描全部媒体</string>
     <string name="parent_desc_reset">把今日已看的分钟数清零</string>
     <string name="parent_open_live">进入直播</string>
-    <string name="parent_remote_syncing">开始同步网盘…</string>
-    <string name="parent_remote_syncing_count">同步网盘：%1$d 个目录 / %2$d 个视频</string>
-    <string name="parent_remote_sync_done">网盘同步完成：%1$d 个视频</string>
-    <string name="parent_remote_sync_failed">网盘同步失败：%1$s</string>
-    <string name="parent_remote_sync_need_config">还没有配置网盘，先在网页端选协议、填地址和账号</string>
 
     <string name="player_osd_forward">快进 %1$d 秒</string>
     <string name="player_osd_backward">快退 %1$d 秒</string>

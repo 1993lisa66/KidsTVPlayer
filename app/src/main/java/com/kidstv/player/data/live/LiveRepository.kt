@@ -117,7 +117,9 @@ class LiveRepository(
         if (config.mode == LiveMode.FILE) parseLocal() else fetch(config.normalizedUrl)
 
     private fun parseLocal(): List<LiveChannel> {
-        val text = store.read() ?: error("还没导入 M3U 文件")
+        // store.read() 在没导入过文件时会回退到 assets 里的内置源，
+        // 所以正常情况下这里一定有内容；读不到才是打包漏了 assets。
+        val text = store.read() ?: error("没有可用的直播源（内置源缺失，请导入 m3u）")
         val list = M3uParser.parse(text)
         if (list.isEmpty()) error("文件里没有解析到频道，确认是 m3u/m3u8 播放列表")
         return list
@@ -141,8 +143,11 @@ class LiveRepository(
         }
     }
 
-    private fun fingerprint(config: LiveConfig): String =
-        "${config.mode.key}|${config.normalizedUrl}|${store.savedAt()}"
+    private fun fingerprint(config: LiveConfig): String {
+        // 用内置源时 savedAt() 恒为 0，换成内置标记，导入文件后指纹立刻变化
+        val local = if (store.usingBuiltin()) "builtin" else store.savedAt().toString()
+        return "${config.mode.key}|${config.normalizedUrl}|$local"
+    }
 
     private fun friendlyError(error: Throwable): String = when (error) {
         is IOException -> "连不上订阅地址（${error.message ?: "网络超时"}）"

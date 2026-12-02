@@ -799,14 +799,9 @@ class MainActivity : BaseActivity() {
         applyFilter()
         binding.railPosters.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
-            // 退回去时落在末尾的「全部影片」卡上，正好是刚才按进来的位置。
-            // 收藏可能在「全部影片」里被取消，所以按当前收藏重新算，别用旧 itemCount。
-            val entry = foldCollections(
-                allCollections.filter { it.collection.id in favoriteIds }
-            ).size
-            val last = if (entry < posterAdapter.itemCount) entry else 0
-            binding.railPosters.scrollToPosition(last)
-            focusPosterAt(last)
+            // 退回去时落在开头的「全部影片」卡上，正好是刚才按进来的位置
+            binding.railPosters.scrollToPosition(0)
+            focusPosterAt(0)
         }, FOCUS_RETRY_MS * 2)
     }
 
@@ -863,7 +858,7 @@ class MainActivity : BaseActivity() {
          *
          * 一部都没收藏时退回全部（而不是留一面空墙）：收藏是「挑过的书单」，
          * 还没挑的时候孩子仍需从整个库里选；一旦收了第一部，这一排就只留收藏，
-         * 末尾再放一张「全部影片」，想看完整片库不用逐个分类找。
+         * 开头先放一张「全部影片」，想看完整片库不用逐个分类找，也不用先滑过整排收藏。
          * 点了「全部影片」后 showAllFilms 为 true，临时取消过滤；返回键退回收藏。
          */
         val favoritesOnly =
@@ -876,8 +871,9 @@ class MainActivity : BaseActivity() {
 
         val items = foldCollections(recommendSource)
         if (favoritesOnly) {
-            // 末尾入口卡不计入「N 部」：它自己不是影片
-            items.add(HomeItem.AllFilms(foldCollections(filtered).size))
+            // 入口卡排在最前：孩子一进首页先看到「全部影片」，不用先滑过整排收藏。
+            // 它自己不是影片，所以不计入「N 部」。
+            items.add(0, HomeItem.AllFilms(foldCollections(filtered).size))
         }
         posterAdapter.submitList(items)
 

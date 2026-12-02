@@ -181,7 +181,7 @@
 
   <div class="card">
     <h2>网盘 <span class="tag" id="alistTag">未配置</span></h2>
-    <div class="muted">支持 Alist / OpenList 和标准 WebDAV。填好连接信息后，在电视「家长设置 → 网盘」里浏览播放；也可以在家长设置里「同步网盘」把整目录并入媒体库。</div>
+    <div class="muted">支持 Alist / OpenList 和标准 WebDAV。填好连接信息后，在电视「家长设置 → 浏览网盘」里按需打开播放；网盘内容不会并入首页媒体库。</div>
     <label>协议类型</label>
     <select id="alistKind">
       <option value="alist">Alist / OpenList（推荐，带宽更好）</option>
@@ -226,7 +226,7 @@
 
     <div id="liveUrlBox">
       <label>M3U 订阅地址</label>
-      <input type="text" id="liveUrl" placeholder="http://192.168.5.18:1905/interface.m3u" autocomplete="off">
+      <input type="text" id="liveUrl" placeholder="https://ghfast.top/https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live.m3u" autocomplete="off">
       <div class="muted" id="liveHint" style="margin-top:8px"></div>
     </div>
 
@@ -479,16 +479,16 @@ function esc(s) {
 function renderLive(d) {
   const l = d.live || {};
   const imported = l.imported || {};
-  const fileMode = (l.mode || 'url') === 'file';
+  const fileMode = (l.mode || 'file') === 'file';
 
   $('liveTag').textContent = l.usable
     ? '已启用'
     : fileMode
-      ? (imported.exists ? '已导入 · 未启用' : '未导入文件')
+      ? (imported.exists ? '已导入 · 未启用' : (imported.builtin ? '内置源 · 未启用' : '未导入文件'))
       : (l.url ? '未启用' : '未配置');
 
   if (!isEditing()) {
-    $('liveMode').value = l.mode || 'url';
+    $('liveMode').value = l.mode || 'file';
     $('liveUrl').value = l.url || '';
     $('liveEnabled').checked = !!l.enabled;
     $('liveAutoStart').checked = !!l.autoStart;
@@ -500,7 +500,9 @@ function renderLive(d) {
 
   $('liveFileHint').textContent = imported.exists
     ? `已导入 ${imported.name || 'imported.m3u'}（${liveSize(imported.size)}，${liveTime(imported.savedAt)}）`
-    : '还没有导入文件。选一个 m3u 点「导入文件」，列表就存到电视本地，不再依赖外网地址。';
+    : imported.builtin
+      ? `没导入文件时用${imported.builtinName || '内置源'}（随包发布，开箱即用）。想换成自己的列表，选一个 m3u 点「导入文件」覆盖它。`
+      : '还没有导入文件。选一个 m3u 点「导入文件」，列表就存到电视本地，不再依赖外网地址。';
 
   syncLiveMode();
 }

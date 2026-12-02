@@ -169,10 +169,15 @@ class SettingsStore(private val context: Context) {
     }
 
     private fun Preferences.toLive(): LiveConfig = LiveConfig(
-        url = this[LIVE_URL] ?: "",
-        // 老配置里没有这个 key，[LiveMode.of] 会回落到「订阅地址」
-        mode = LiveMode.of(this[LIVE_MODE]),
-        enabled = this[LIVE_ENABLED] ?: false,
+        // 没填过地址时给一份等价的在线源（内置 live_lite.m3u 的完整版），
+        // 家长切到「订阅地址」模式就能直接用，不必自己去仓库里找链接
+        url = this[LIVE_URL] ?: LiveConfig.DEFAULT_URL,
+        // 默认走内置文件：电视只有 2.4G Wi-Fi，本地读一份 860KB 的 m3u 比拉 1.2MB 稳得多。
+        // key 不存在（老配置 / 首次安装）时按 FILE，用户显式选过 URL 的仍尊重原值
+        mode = this[LIVE_MODE]?.let { LiveMode.of(it) } ?: LiveMode.FILE,
+        // 内置源随包发布，默认就开着：家长点「进入直播」立刻有台，
+        // 不必先去网页端传文件。autoStart 仍默认关，开机不会被拽进直播。
+        enabled = this[LIVE_ENABLED] ?: true,
         autoStart = this[LIVE_AUTO_START] ?: false
     )
 

@@ -6,7 +6,7 @@
       顶栏   返回 48/40 56² · 标题 100/44 32sp · 右侧「家长已验证」48/52 青色
       左列   48 起 852 宽：统计卡 152（852×156）· 分组标题 328 · 4 条设置行 356/440/524/608
              分组标题 704 · 网页地址卡 732（852×200）
-      右列   944 起 928 宽：内容维护 160 / 3 行 · 家长管控 452 / 2 行 · 外部内容 664 / 3 行
+      右列   944 起 928 宽：内容维护 160 / 3 行 · 家长管控 452 / 2 行 · 外部内容 664 / 2 行
       页脚   48 / 底 38
 
     上一版是「一列长表单 + 滚动」，一屏装不下七组设置、家长要一路滚；
@@ -304,22 +304,13 @@
         android:textSize="@dimen/text_group" />
 
     <include
-        android:id="@+id/fn_sync"
-        layout="@layout/part_fnrow_sync"
-        android:layout_width="@dimen/pg_right_w"
-        android:layout_height="@dimen/pg_fn_h"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="@dimen/pg_right_left"
-        android:layout_marginTop="452dp" />
-
-    <include
         android:id="@+id/fn_cloud"
         layout="@layout/part_fnrow_cloud"
         android:layout_width="@dimen/pg_right_w"
         android:layout_height="@dimen/pg_fn_h"
         android:layout_gravity="top|start"
         android:layout_marginStart="@dimen/pg_right_left"
-        android:layout_marginTop="532dp" />
+        android:layout_marginTop="452dp" />
 
     <include
         android:id="@+id/fn_live"
@@ -328,7 +319,7 @@
         android:layout_height="@dimen/pg_fn_h"
         android:layout_gravity="top|start"
         android:layout_marginStart="@dimen/pg_right_left"
-        android:layout_marginTop="612dp" />
+        android:layout_marginTop="532dp" />
 
     <!-- 网盘同步状态：稿面这一行没有，但家长需要看到「同步到哪一步了」 -->
     <TextView

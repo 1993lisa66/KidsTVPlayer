@@ -9,7 +9,6 @@ import androidx.lifecycle.lifecycleScope
 import com.kidstv.player.R
 import com.kidstv.player.core.ServiceLocator
 import com.kidstv.player.data.WatchConfig
-import com.kidstv.player.data.source.RemoteScanState
 import com.kidstv.player.databinding.ActivityParentSettingsBinding
 import com.kidstv.player.scan.ScanState
 import com.kidstv.player.watch.WatchController
@@ -65,7 +64,7 @@ class ParentSettingsActivity : BaseActivity() {
             binding.rowSession, binding.rowDaily,
             binding.rowCooldown, binding.rowDifficulty,
             binding.fnRescan.btnRescan, binding.fnReset.btnReset,
-            binding.fnSync.btnSyncAlist, binding.fnCloud.btnCloud, binding.fnLive.btnLive
+            binding.fnCloud.btnCloud, binding.fnLive.btnLive
         )
 
     /** 网页地址可能比界面晚几十毫秒就绪（服务在 IO 线程启动），轮询几次 */
@@ -114,7 +113,6 @@ class ParentSettingsActivity : BaseActivity() {
 
             binding.fnRescan.btnRescan.setOnClickListener { rescan() }
             binding.fnReset.btnReset.setOnClickListener { resetToday() }
-            binding.fnSync.btnSyncAlist.setOnClickListener { syncAlist() }
             // 网盘 / 直播两个独立入口：本页已在家长 PIN 门后，进来免二次验证
             binding.fnCloud.btnCloud.setOnClickListener {
                 startActivity(Intent(applicationContext, RemoteBrowserActivity::class.java))
@@ -245,27 +243,6 @@ class ParentSettingsActivity : BaseActivity() {
             }
         }
         lifecycleScope.launch {
-            ServiceLocator.remoteScanner.state.collect { state ->
-                when (state) {
-                    is RemoteScanState.Scanning ->
-                        binding.statusText.text =
-                            getString(R.string.parent_remote_syncing_count, state.dirs, state.files)
-                    is RemoteScanState.Done -> {
-                        binding.statusText.text = buildString {
-                            append(getString(R.string.parent_remote_sync_done, state.found))
-                            if (state.added > 0) append("，新增 ${state.added} 个")
-                            if (state.covers > 0) append("，封面 ${state.covers} 张")
-                        }
-                        // 同步完条目数变了，刷新一下状态栏
-                        renderAlistStatus()
-                    }
-                    is RemoteScanState.Failed ->
-                        binding.statusText.text = getString(R.string.parent_remote_sync_failed, state.message)
-                    RemoteScanState.Idle -> Unit
-                }
-            }
-        }
-        lifecycleScope.launch {
             ServiceLocator.coverGenerator.progress.collect { progress ->
                 if (progress.running) {
                     binding.statusText.text = "生成封面 ${progress.done}/${progress.total}：${progress.current}"
@@ -283,36 +260,21 @@ class ParentSettingsActivity : BaseActivity() {
     }
 
     /**
-     * 网盘配置状态。
+     * 网盘状态。
      *
-     * 地址和账号在网页端改（电视上输密码太痛苦），这里只显示状态和同步结果；
-     * 同步按钮必须留在电视上——家长坐在电视前发现「网盘里没更新」时，
-     * 不该还要去开手机。
+     * 地址和账号在网页端改（电视上输密码太痛苦），这里只报一句「能不能浏览」。
+     * 网盘**不再同步进媒体库**：家长要的是「按需进去点一集」，而不是把几百个
+     * 课程视频混进孩子的首页。所以这里不报条目数，也不给同步按钮。
      */
     private fun renderAlistStatus() {
         lifecycleScope.launch {
             val source = ServiceLocator.settings.source()
-            val synced = ServiceLocator.repository.countRemote()
             val kind = source.kind.label
             binding.alistStatus.text = when {
                 source.baseUrl.isBlank() -> getString(R.string.parent_remote_idle)
                 !source.enabled -> getString(R.string.parent_remote_off)
-                synced > 0 -> getString(R.string.parent_remote_synced, kind, source.baseUrl, synced)
-                else -> getString(R.string.parent_remote_not_synced, kind, source.baseUrl)
+                else -> getString(R.string.parent_remote_browse_ready, kind, source.baseUrl)
             }
-        }
-    }
-
-    /** 手动触发网盘同步：递归扫一遍配置的根目录，把视频并进媒体库 */
-    private fun syncAlist() {
-        lifecycleScope.launch {
-            val source = ServiceLocator.settings.source()
-            if (!source.usable) {
-                binding.statusText.text = getString(R.string.parent_remote_sync_need_config)
-                return@launch
-            }
-            ServiceLocator.remoteScanner.scanAsync()
-            binding.statusText.text = getString(R.string.parent_remote_syncing)
         }
     }
 

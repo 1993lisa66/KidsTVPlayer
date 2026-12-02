@@ -41,22 +41,16 @@ class KidsTvApp : Application() {
             }
         }
 
-        // 网盘自动同步：孩子开机就该看到网盘里的内容，不该等家长手动点。
-        // 节流半小时——一次同步是几百个 HTTP 请求，反复拔插电源时不该每次都重跑。
-        // 失败一律静默：网盘挂了不能影响本地库正常用。
+        // 网盘不再同步进媒体库（2026-12 产品决定）：家长要的是「按需进网盘点一集」，
+        // 而不是把几百个课程视频混进孩子的首页。入口只剩「家长 → 浏览网盘」。
+        //
+        // 这里每次冷启动清一次 `alist://` 条目：清理是幂等的单条 DELETE，成本可忽略，
+        // 又能兜住「从带自动同步的旧版本升级上来」的那批设备——它们的库里有上千条
+        // 网盘记录，不主动清会一直挂在海报墙上。若将来恢复同步，这段必须一起删掉。
         ServiceLocator.appScope.launch(Dispatchers.IO) {
             runCatching {
-                val source = ServiceLocator.settings.source()
-                if (!source.usable) return@runCatching
-                val last = ServiceLocator.settings.remoteLastSync()
-                if (System.currentTimeMillis() - last < REMOTE_SYNC_INTERVAL_MS) return@runCatching
-                Log.i("KidsTV", "冷启动触发的网盘同步（${source.kind.label}）")
-                val result = ServiceLocator.remoteScanner.scan() ?: return@runCatching
-                // 新进来的条目没有封面，顺手排一次封面生成（截帧兜底 + 回写文件夹）
-                if (result.added > 0) {
-                    runCatching { ServiceLocator.coverGenerator.generate() }
-                }
-            }.onFailure { Log.w("KidsTV", "网盘自动同步跳过：${it.message}") }
+                ServiceLocator.repository.purgeRemoteMedia()
+            }.onFailure { Log.w("KidsTV", "清理网盘条目失败：${it.message}") }
         }
 
         // 观看记录只保留最近 7 天：每次冷启动清一次过期的。
@@ -113,7 +107,5 @@ class KidsTvApp : Application() {
     companion object {
         const val CHANNEL_TIMER = "watch_timer"
 
-        /** 冷启动自动同步网盘的最小间隔：半小时 */
-        private const val REMOTE_SYNC_INTERVAL_MS = 30 * 60 * 1000L
     }
 }

@@ -76,9 +76,9 @@ enum class LiveMode(val key: String) {
  */
 data class LiveConfig(
     /** M3U 订阅地址，例如 http://192.168.5.18:1905/interface.m3u */
-    val url: String = "",
+    val url: String = DEFAULT_URL,
     /** 用地址还是用导入的文件；[LiveMode.FILE] 时不看 [url] */
-    val mode: LiveMode = LiveMode.URL,
+    val mode: LiveMode = LiveMode.FILE,
     val enabled: Boolean = false,
     /**
      * 打开应用就直接进直播并起播。
@@ -102,4 +102,19 @@ data class LiveConfig(
                 else -> "http://$it"
             }
         }
+
+    companion object {
+        /**
+         * 内置默认源（`assets/live/live_lite.m3u`，CCSH/IPTV 的精简版）的等价在线地址。
+         *
+         * 直连 `raw.githubusercontent.com` 在国内网络下基本拉不动，统一走 ghfast 加速 ——
+         * 和这份 m3u 里 logo / EPG 用的前缀是同一个。真拉了也能用，只是没有本地文件快。
+         */
+        const val DEFAULT_URL =
+            "https://ghfast.top/https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live.m3u"
+
+        /** 内置文件的等价直连地址，网页端「说明」里展示用 */
+        const val DEFAULT_URL_RAW =
+            "https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live.m3u"
+    }
 }

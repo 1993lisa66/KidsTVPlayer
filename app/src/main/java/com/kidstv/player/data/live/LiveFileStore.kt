@@ -28,6 +28,11 @@ class LiveFileStore(context: Context) {
     private val originFile: File
         get() = File(dir, ORIGIN_NAME)
 
+    /** assets 里有没有内置源：只探一次，网页端每 3 秒轮询 state 时不该反复开 asset */
+    private val builtinAvailable: Boolean by lazy {
+        runCatching { appContext.assets.open(BUILTIN_ASSET).close() }.isSuccess
+    }
+
     /** 有没有可用文件（空文件等于没有） */
     fun exists(): Boolean = file.isFile && file.length() > 0
 
@@ -41,13 +46,31 @@ class LiveFileStore(context: Context) {
         runCatching { originFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim().orEmpty() }
             .getOrDefault("")
 
-    /** 读全文；文件不存在或读取失败返回 null */
+    /**
+     * 读全文；文件不存在或读取失败返回 null。
+     *
+     * 没导入过文件时回退读 **内置默认源**（`assets/live/live_lite.m3u`）：
+     * 家长只要把「直播」开关打开就有台，不必先去网页端传一份 m3u 上来。
+     */
     fun read(): String? {
-        if (!exists()) return null
+        if (!exists()) return readBuiltin()
         return runCatching { M3uParser.decode(file.readBytes()) }
             .onFailure { Log.w(TAG, "读取导入的播放列表失败：${it.message}") }
             .getOrNull()
     }
+
+    /** 有没有内置默认源（正常打包里恒为 true，测试包裁掉 assets 时才会没有） */
+    fun hasBuiltin(): Boolean = builtinAvailable
+
+    /** 当前用的是不是内置源（没导入过文件 + 内置存在） */
+    fun usingBuiltin(): Boolean = !exists() && hasBuiltin()
+
+    /** 内置源的展示名，网页端「当前来源」那行用 */
+    fun builtinName(): String = BUILTIN_NAME
+
+    private fun readBuiltin(): String? = runCatching {
+        appContext.assets.open(BUILTIN_ASSET).use { M3uParser.decode(it.readBytes()) }
+    }.onFailure { Log.w(TAG, "读取内置播放列表失败：${it.message}") }.getOrNull()
 
     /**
      * 把上传流落盘。
@@ -118,6 +141,10 @@ class LiveFileStore(context: Context) {
         const val DIR_NAME = "live"
         const val FILE_NAME = "imported.m3u"
         const val ORIGIN_NAME = "imported.name"
+
+        /** 内置默认源：随包发布的 CCSH/IPTV 精简版，没导入文件时直接用它 */
+        const val BUILTIN_ASSET = "live/live_lite.m3u"
+        const val BUILTIN_NAME = "内置 live_lite.m3u"
 
         /** 上限 16MB：够放十几万条，再大就不是播放列表了 */
         const val MAX_BYTES = 16L * 1024 * 1024
