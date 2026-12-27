@@ -80,6 +80,16 @@ class EpisodesActivity : BaseActivity() {
     /** 「继续播放」的目标集；为空表示这个合集还没有进度，按钮写「从头播放」 */
     private var resumeEpisode: MediaItemEntity? = null
 
+    /** 用户还没按过方向键之前，由页面负责把焦点稳在「继续播放」上，防异步列表抢焦点 */
+    private var userInteracted = false
+
+    private fun restoreInitialFocus() {
+        if (userInteracted || isFinishing || isDestroyed) return
+        binding.btnPlay.post {
+            if (!userInteracted && !isFinishing && !isDestroyed) binding.btnPlay.requestFocus()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityEpisodesBinding.inflate(layoutInflater)
@@ -112,9 +122,17 @@ class EpisodesActivity : BaseActivity() {
 
         bootstrap()
 
-        // 进页不做任何预选：继续播放 / 从头播放不抢焦点，第一集也不抢。
-        // 根容器接住焦点（它没有焦点态，屏幕上看不出来），用户自己按方向键去选。
-        binding.root.post { binding.root.requestFocus() }
+        // 进页默认聚焦主按钮（继续播放 / 从头播放）：
+        // 之前让根容器接住焦点，画面上没有任何选中提示，遥控器按方向键还会被
+        // 固件 FocusFinder 甩到左上角返回键，用户根本选不中操作行。
+        // 现在一进页就有明确的金边高亮，OK 直接播放，左右键切「从头播放 / 收藏合集」，
+        // 下键进选集，选集顶行按上键再回到操作行。
+        restoreInitialFocus()
+        // 列表异步加载 / 窗口焦点变化时，RecyclerView 或系统焦点搜索仍可能把焦点
+        // 抢到首张卡上；用户还没开始操作前，只要焦点跑了就拉回主按钮。
+        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
+            if (!userInteracted && newFocus != binding.btnPlay) restoreInitialFocus()
+        }
     }
 
     /** 先确定这是不是分季剧，再决定标题、季标签和列表 */
@@ -188,11 +206,14 @@ class EpisodesActivity : BaseActivity() {
 
         // 必须把焦点留在按钮上：切换对话框/适配器的瞬间若把焦点交给列表项，
         // 同一次按键的 ACTION_UP 会落到列表项上，直接误触发播放。
-        binding.btnPlay.post { binding.btnPlay.requestFocus() }
+        restoreInitialFocus()
     }
 
     private fun submit() {
         if (viewMode == VIEW_CARD) cardAdapter.submitList(episodes) else listAdapter.submitList(episodes)
+        // ListAdapter 异步 diff 完成后 RecyclerView 会把焦点重新交给首张卡，
+        // 这里在列表提交后再补一次，保证进页第一眼看到操作行高亮
+        restoreInitialFocus()
     }
 
     // ---------- 数据 ----------
@@ -583,22 +604,23 @@ class EpisodesActivity : BaseActivity() {
      * （FocusFinder 找不到候选，按键直接被丢弃）。这里显式接管边界方向键，
      * 只在自己处理不了时才交回系统。
      */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) restoreInitialFocus()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            // 刚进页面时焦点在根容器上（看不见也没选中任何东西）。
-            // 这时按方向键 / OK，直接把人送进选集：第一下就能开始挑，不用先摸黑找焦点。
+            userInteracted = true
+            // 焦点意外落到根容器时，统一送回操作行，避免按方向键被固件甩到返回键
             if (binding.root.isFocused) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER -> {
-                        if (seasonChips.isNotEmpty()) focusSelectedSeasonChip() else focusFirstItem()
-                        return true
-                    }
-                }
+                binding.btnPlay.requestFocus()
+                return true
             }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
+                    // 已经在操作行：上键不再让 FocusFinder 跳到左上角返回键，稳定留在当前按钮
+                    if (isInButtonRow()) return true
                     val focused = binding.grid.findFocus()
                     if (focused != null && isTopRow(focused)) {
                         // 有季标签时先回到季标签（视觉上就贴在列表上方），再往上才是按钮

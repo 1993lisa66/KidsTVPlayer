@@ -239,23 +239,28 @@
     <dimen name="ep_tag_gap">12dp</dimen>
     <!-- 标题 48/700；元信息行 上距 14；简介 上距 20、18sp/1.7 -->
     <dimen name="ep_title_top">14dp</dimen>
-    <dimen name="ep_meta_top">14dp</dimen>
+    <dimen name="ep_meta_top">12dp</dimen>
     <!-- 名称 → 集数 → 标签：标签行跟元信息行都是 42 高的胶囊行，留 10 就够分开 -->
-    <dimen name="ep_tags_top">10dp</dimen>
-    <dimen name="ep_overview_label_top">16dp</dimen>
-    <dimen name="ep_desc_top">8dp</dimen>
+    <dimen name="ep_tags_top">8dp</dimen>
+    <dimen name="ep_overview_label_top">12dp</dimen>
+    <dimen name="ep_desc_top">6dp</dimen>
     <dimen name="ep_desc_lh">1.7</dimen>
-    <!-- 进度：上距 22、条 640×8、上距 12 -->
-    <dimen name="ep_prog_top">22dp</dimen>
+    <!-- 进度：上距 14、条 640×8、上距 12 -->
+    <dimen name="ep_prog_top">14dp</dimen>
+    <!-- 信息列底部预留给 hero 操作行（57dp 按钮 + 12dp 呼吸），简介再长也不压按钮 -->
+    <dimen name="ep_hero_action_reserve">69dp</dimen>
+    <!-- Hero 操作行聚焦描边：比全局 2dp 更粗，遥控器停在哪颗一眼可辨 -->
+    <dimen name="ep_focus_stroke">3dp</dimen>
     <dimen name="ep_prog_w">640dp</dimen>
     <dimen name="ep_prog_gap">12dp</dimen>
     <!--
-        内容区从 570 起：季标签行 68 高（芯片 52 居中，上下各留 8 给光晕），
+        内容区从 580 起：比 hero 底（562）多留 18dp 呼吸，滚动时卡片不会贴到操作行。
+        季标签行 68 高（芯片 52 居中，上下各留 8 给光晕），
         选集标题行 52 高，之后是网格；行间距统一 8。
         先季、后选集：季是「在哪一部剧的哪一季」，选集是「这一季有哪些集」，
         层级从大到小，所以季标签单独占一行压在选集上方。
     -->
-    <dimen name="ep_season_top">570dp</dimen>
+    <dimen name="ep_season_top">580dp</dimen>
     <dimen name="ep_season_row_h">68dp</dimen>
     <dimen name="ep_season_chip_h">52dp</dimen>
     <dimen name="ep_section_h">52dp</dimen>

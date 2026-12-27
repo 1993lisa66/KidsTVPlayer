@@ -49,13 +49,22 @@
         android:textColor="@color/text_3"
         android:textSize="@dimen/text_crumb" />
 
-    <!-- hero：竖版海报 + 右侧信息 -->
+    <!--
+        hero：竖版海报 + 右侧信息。
+
+        Z 序放在内容区「之后」并给不透明底色：选集网格滚动时子视图的放大/光晕
+        可能越过自身边界，把 hero 放在上层可保证封面、简介、操作行永不被盖住。
+        信息列底部预留操作行高度，长简介也不会压到播放按钮。
+    -->
     <FrameLayout
         android:layout_width="1824dp"
         android:layout_height="@dimen/ep_hero_h"
         android:layout_gravity="top|start"
         android:layout_marginStart="@dimen/safe_h"
-        android:layout_marginTop="@dimen/ep_hero_top">
+        android:layout_marginTop="@dimen/ep_hero_top"
+        android:background="@color/layer_base"
+        android:clipChildren="false"
+        android:elevation="4dp">
 
         <ImageView
             android:id="@+id/poster"
@@ -70,7 +79,8 @@
             android:layout_width="1476dp"
             android:layout_height="match_parent"
             android:layout_marginStart="@dimen/ep_info_left"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingBottom="@dimen/ep_hero_action_reserve">
 
             <!--
                 信息顺序（按用户指令）：合集名称 → 合集集数 → 标签 → 合集描述 → 观看记录。
@@ -84,7 +94,7 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:lineSpacingMultiplier="1.15"
-                android:maxLines="2"
+                android:maxLines="1"
                 android:textColor="@color/text_1"
                 android:textSize="@dimen/text_display"
                 android:textStyle="bold" />
@@ -123,8 +133,8 @@
                 android:layout_marginTop="@dimen/ep_desc_top"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
-                android:lineSpacingMultiplier="1.55"
-                android:maxLines="3"
+                android:lineSpacingMultiplier="1.35"
+                android:maxLines="2"
                 android:text="@string/collection_overview_fallback"
                 android:textColor="@color/text_2"
                 android:textSize="@dimen/text_body_l" />
@@ -158,12 +168,18 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 操作行贴 hero 底：播放（主）+ 从头播放（次）+ 收藏合集（次） -->
+        <!--
+            操作行贴 hero 底：播放（主）+ 从头播放（次）+ 收藏合集（次）。
+            不透明底 + 绘制在信息列之后：超长简介即便溢出也会被操作行盖住，不会压在按钮上；
+            clipChildren=false 保留按钮聚焦时的放大与光晕。
+        -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="@dimen/btn_h"
             android:layout_gravity="bottom|start"
             android:layout_marginStart="@dimen/ep_info_left"
+            android:background="@color/layer_base"
+            android:clipChildren="false"
             android:orientation="horizontal">
 
             <Button
@@ -222,15 +238,17 @@
         android:layout_gravity="top|start"
         android:layout_marginStart="@dimen/safe_h"
         android:layout_marginTop="@dimen/ep_season_top"
-        android:clipChildren="false"
+        android:clipChildren="true"
         android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/season_row"
             android:layout_width="match_parent"
             android:layout_height="@dimen/ep_season_row_h"
+            android:background="@color/layer_base"
             android:clipChildren="false"
             android:clipToPadding="false"
+            android:elevation="3dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
@@ -272,6 +290,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/ep_section_h"
             android:layout_marginTop="@dimen/space_2"
+            android:background="@color/layer_base"
+            android:elevation="3dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

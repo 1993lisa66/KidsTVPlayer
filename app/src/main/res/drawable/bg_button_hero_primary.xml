@@ -13,7 +13,7 @@
             <solid android:color="@color/brand" />
             <corners android:radius="@dimen/radius_unified" />
             <stroke
-                android:width="@dimen/focus_stroke"
+                android:width="@dimen/ep_focus_stroke"
                 android:color="@color/brand_light" />
         </shape>
     </item>
