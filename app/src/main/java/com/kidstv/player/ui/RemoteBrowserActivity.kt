@@ -49,6 +49,9 @@ class RemoteBrowserActivity : BaseActivity() {
     private val pathStack = ArrayDeque<String>()
     private var rootPath = "/"
 
+    /** 当前目录展示的条目：点播时按这份顺序生成播放队列，保证「看到的顺序 = 播的顺序」 */
+    private var currentEntries: List<RemoteEntry> = emptyList()
+
     /** 快速连按目录时，丢弃过期的响应 */
     private var loadToken = 0
 
@@ -128,6 +131,7 @@ class RemoteBrowserActivity : BaseActivity() {
                     .sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
                     .toList()
 
+                currentEntries = entries
                 adapter.submit(entries)
                 binding.counter.text = getString(
                     R.string.remote_dir_count,
@@ -141,6 +145,7 @@ class RemoteBrowserActivity : BaseActivity() {
                     focusAt(adapter.firstVideoPosition())
                 }
             }.onFailure { error ->
+                currentEntries = emptyList()
                 adapter.submit(emptyList())
                 binding.counter.text = ""
                 offlineFailure = !networkAvailable()
@@ -281,17 +286,22 @@ class RemoteBrowserActivity : BaseActivity() {
     }
 
     /**
-     * 点播单个文件。
+     * 点播单个文件，并把当前目录里的全部视频按列表顺序一并交给播放器。
      *
-     * 这条路刻意不写媒体库：它是「临时挑一集」的入口，不同步、不记进度。
+     * 网盘点播不写媒体库：它是「临时挑一集」的入口，不同步、不记进度。
+     * 但孩子看剧集时播完一集要能自动接下一集，所以带一份目录内播放队列过去；
      * 要上海报墙、要续播存档，用家长设置里的「同步网盘」把整个目录扫进库。
      */
     private fun openVideo(entry: RemoteEntry) {
         if (opening) return
         opening = true
+        val playlist = ArrayList(currentEntries.filter { !it.isDir }.map { it.path })
+        val startIndex = playlist.indexOf(entry.path).coerceAtLeast(0)
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_REMOTE_PATH, entry.path)
+                .putStringArrayListExtra(PlayerActivity.EXTRA_REMOTE_PLAYLIST, playlist)
+                .putExtra(PlayerActivity.EXTRA_REMOTE_INDEX, startIndex)
         )
         // 播放页压在上面，回来时解除保护即可
         binding.list.postDelayed({ opening = false }, 800)

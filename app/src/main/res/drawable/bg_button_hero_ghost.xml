@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    详情页 Hero 幽灵按钮（从头播放）专用背景。
+    详情页 Hero 幽灵按钮（从头播放 / 收藏合集）专用背景。
 
-    与 bg_pill 的区别：没有 state_focused 分支 —— 聚焦时不再变琥珀实心
-    （那正是「选中确认」的样子），永远保持幽灵静态外观
-    （layer_surface 底 + hairline 描边 + text_1 文字）。按下时明度下降。
+    聚焦时抬亮底色并加 2dp 暖金描边（配 FocusFx 的 1.04 放大 + 光晕），
+    和主按钮的「白描边」区分开，遥控器停在哪一颗一眼可辨。
 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/layer_raised" />
+            <corners android:radius="@dimen/radius_unified" />
+            <stroke
+                android:width="@dimen/focus_stroke"
+                android:color="@color/brand" />
+        </shape>
+    </item>
 
     <item android:state_pressed="true">
         <shape android:shape="rectangle">

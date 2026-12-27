@@ -96,6 +96,12 @@ class EpisodesActivity : BaseActivity() {
         binding.btnFav.setOnClickListener { toggleFavorite() }
         binding.btnBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
+        // 操作行三颗键统一走全局焦点反馈（1.04 放大 + 暖金光晕），
+        // 配合各自背景的 state_focused 描边，遥控器停在哪一颗一眼可见
+        FocusFx.attach(binding.btnPlay)
+        FocusFx.attach(binding.btnRestart)
+        FocusFx.attach(binding.btnFav)
+
         // 与首页同理：刮削写库会反复 submitList，条目 change 动画会让封面淡出淡入
         binding.grid.itemAnimator = null
 
@@ -628,6 +634,10 @@ class EpisodesActivity : BaseActivity() {
                         moveSeasonFocus(-1)
                         return true
                     }
+                    if (isInButtonRow()) {
+                        moveHeroFocus(-1)
+                        return true
+                    }
                     // 首列再往左没有邻居，默认搜索会跑去左上角的返回键 —— 直接吃掉
                     if (isAtColumnEdge(-1)) return true
                 }
@@ -635,6 +645,10 @@ class EpisodesActivity : BaseActivity() {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (isInSeasonBar()) {
                         moveSeasonFocus(1)
+                        return true
+                    }
+                    if (isInButtonRow()) {
+                        moveHeroFocus(1)
                         return true
                     }
                     // 末列往右同理：默认搜索会跳到上方按钮行，很突兀
@@ -681,6 +695,22 @@ class EpisodesActivity : BaseActivity() {
 
     private fun isInButtonRow(): Boolean =
         binding.btnPlay.hasFocus() || binding.btnRestart.hasFocus() || binding.btnFav.hasFocus()
+
+    /** 操作行里可见的按钮，按从左到右顺序；跳过「从头播放」未显示的情况 */
+    private fun heroButtons(): List<View> = buildList {
+        add(binding.btnPlay)
+        if (binding.btnRestart.isVisible) add(binding.btnRestart)
+        add(binding.btnFav)
+    }
+
+    /** 操作行左右自己接管，不依赖固件 FocusFinder（它经常把焦点甩到季标签或返回键） */
+    private fun moveHeroFocus(delta: Int) {
+        val buttons = heroButtons()
+        val index = buttons.indexOfFirst { it.hasFocus() }
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, buttons.lastIndex)
+        if (target != index) buttons[target].requestFocus()
+    }
 
     private fun focusFirstItem() {
         val lm = binding.grid.layoutManager

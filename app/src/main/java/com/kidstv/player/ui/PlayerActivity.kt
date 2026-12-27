@@ -168,6 +168,16 @@ class PlayerActivity : BaseActivity() {
      */
     private var collectionId = 0L
 
+    /**
+     * 网盘浏览点播的顺序队列：当前目录内全部视频，按浏览页显示顺序排列。
+     * 这条链路没有媒体库 / collectionId，靠这份队列实现播完自动接下一集。
+     */
+    private var remotePlaylist: List<String> = emptyList()
+    private var remoteIndex = -1
+
+    /** 网盘直连点播的片名（没有媒体库记录，顶栏与连播提示用它） */
+    private var remoteTitle: String? = null
+
     /** 切换集数时防止 STATE_ENDED 重复触发（重建播放器期间还会再回调一次） */
     private var switching = false
 
@@ -295,6 +305,9 @@ class PlayerActivity : BaseActivity() {
                 ServiceLocator.repository.collection(it)?.displayTitle
             }
             directPath = remotePath
+            remoteTitle = remotePath?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            remotePlaylist = intent.getStringArrayListExtra(EXTRA_REMOTE_PLAYLIST).orEmpty()
+            remoteIndex = intent.getIntExtra(EXTRA_REMOTE_INDEX, -1)
             savedPosition = resumePositionOf(media)
 
             // 直播：没有进度概念，休息判定与计时照旧（孩子的时长额度对直播一样管用）
@@ -1376,16 +1389,26 @@ class PlayerActivity : BaseActivity() {
     /**
      * 一集播完了。
      *
-     * 合集里还有下一集就接着播，不再退回列表——孩子看的是连续剧集，
-     * 每集结束都要自己再找一次下一集，体验很差。末尾 / 单集 / Alist 点播维持原行为（退出）。
+     * 有合集走媒体库顺序；网盘浏览点播走 [remotePlaylist] 的目录顺序。
+     * 两条链路都自动接下一集，不再退回列表——孩子看的是连续剧集，
+     * 每集结束都要自己再找一次下一集，体验很差。只有末尾 / 休息状态才退出。
      */
     private fun onEpisodeFinished() {
         if (switching) return
         // 先把这一集标记为「看完」（进度归一成 0），再谈下一集
         savePosition()
 
-        if (collectionId == 0L || WatchController.state.value.restReason != null) {
-            // 没有合集（Alist 点播）或者正处在休息状态：不接力，直接退出
+        if (WatchController.state.value.restReason != null) {
+            finish()
+            return
+        }
+
+        if (collectionId == 0L) {
+            // 网盘浏览点播：按所在目录的显示顺序接着播
+            remoteSibling(1)?.let { next ->
+                switchToRemote(next, 1)
+                return
+            }
             finish()
             return
         }
@@ -1401,6 +1424,33 @@ class PlayerActivity : BaseActivity() {
             Log.i(TAG, "自动连播「${next.displayTitle}」id=${next.id}")
             switchTo(next)
         }
+    }
+
+    /** 网盘队列里当前条目的前后邻居；delta +1 下一集、-1 上一集 */
+    private fun remoteSibling(delta: Int): String? {
+        if (remotePlaylist.isEmpty()) return null
+        val current = remotePathOf() ?: return null
+        val index = remotePlaylist.indexOf(current).let { if (it >= 0) it else remoteIndex }
+        if (index < 0) return null
+        return remotePlaylist.getOrNull(index + delta)
+    }
+
+    /** 切到网盘队列里的相邻一集：沿用媒体库切集的同一套提示与起播流程 */
+    private fun switchToRemote(nextPath: String, delta: Int) {
+        val name = nextPath.substringAfterLast('/').ifBlank { nextPath }
+        Log.i(TAG, "网盘顺序连播「$name」")
+        switching = true
+        directPath = nextPath
+        remoteTitle = name
+        remoteIndex = remotePlaylist.indexOf(nextPath)
+        savedPosition = 0L
+        fellBack = false
+        remoteRetried = false
+        pendingNextTitle = name
+        pendingNextLabelRes = if (delta > 0) R.string.player_next_episode else R.string.player_prev_episode
+        playFrom(0L)
+        switching = false
+        if (controlsVisible) refreshControls()
     }
 
     /** 合集内的下一集：按列表顺序往下找第一个还在盘上的文件 */
@@ -1848,7 +1898,7 @@ class PlayerActivity : BaseActivity() {
                     else -> name
                 }
             } else {
-                binding.playerTitle.text = item?.displayTitle.orEmpty()
+                binding.playerTitle.text = item?.displayTitle ?: remoteTitle.orEmpty()
                 binding.playerSub.text = episodeLabel()
             }
         }
@@ -1874,7 +1924,14 @@ class PlayerActivity : BaseActivity() {
     private fun playNextEpisode() {
         if (liveUrl != null || switching) return
         if (collectionId == 0L) {
-            showOsd(getString(R.string.player_no_next), "", 1_800)
+            val next = remoteSibling(1)
+            if (next == null) {
+                showOsd(getString(R.string.player_no_next), "", 1_800)
+                return
+            }
+            showOsd(getString(R.string.player_next_episode, next.substringAfterLast('/')), "", 2_000)
+            switchToRemote(next, 1)
+            expandControls()
             return
         }
         switching = true
@@ -1894,7 +1951,14 @@ class PlayerActivity : BaseActivity() {
     private fun playPrevEpisode() {
         if (liveUrl != null || switching) return
         if (collectionId == 0L) {
-            showOsd(getString(R.string.player_no_prev), "", 1_800)
+            val prev = remoteSibling(-1)
+            if (prev == null) {
+                showOsd(getString(R.string.player_no_prev), "", 1_800)
+                return
+            }
+            showOsd(getString(R.string.player_prev_episode, prev.substringAfterLast('/')), "", 2_000)
+            switchToRemote(prev, -1)
+            expandControls()
             return
         }
         switching = true
@@ -1981,6 +2045,12 @@ class PlayerActivity : BaseActivity() {
 
         /** Alist 网盘浏览点播：值是在 Alist 内的绝对路径，不经过媒体库 */
         const val EXTRA_REMOTE_PATH = "extra_remote_path"
+
+        /** 网盘当前目录内按顺序排列的视频路径，播完自动接下一集 */
+        const val EXTRA_REMOTE_PLAYLIST = "extra_remote_playlist"
+
+        /** 当前点播文件在 [EXTRA_REMOTE_PLAYLIST] 中的位置 */
+        const val EXTRA_REMOTE_INDEX = "extra_remote_index"
 
         /** 直播：直接给完整播放地址与频道名，不经过媒体库、不记进度 */
         const val EXTRA_LIVE_URL = "extra_live_url"
